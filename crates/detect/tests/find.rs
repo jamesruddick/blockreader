@@ -1,7 +1,7 @@
 //! Every place data hides in, checked with made-up examples.
 
 use bitcoin::script::Builder;
-use bitcoin::{ScriptBuf, Transaction};
+use bitcoin::{NetworkKind, PrivateKey, ScriptBuf, Transaction};
 use detect::file::{Check, FileType};
 use detect::testing::*;
 use detect::{Encoding, Finding, Kind, Level, Reason, Source, View, scan_tx, stream};
@@ -103,6 +103,66 @@ fn script_tags_stay_plain_text() {
     let text = "<script>alert('this page is not safe')</script>";
     let found = only(&with_change(vec![op_return(text.as_bytes())]));
     assert_eq!((found.kind, found.preview.as_str()), (Kind::Text, text));
+}
+
+fn wif(secret: [u8; 32], compressed: bool) -> String {
+    let key = PrivateKey::new(bitcoin::secp256k1::SecretKey::from_slice(&secret).unwrap(), NetworkKind::Main);
+    if compressed { key.to_wif() } else { PrivateKey::new_uncompressed(key.inner, NetworkKind::Main).to_wif() }
+}
+
+#[test]
+fn private_keys_in_hex_and_wif() {
+    let hex = "e9873d79c6d87dc0fb6a5778633389f4453213303da61f20bd67fc233aa33262";
+    for text in [hex.to_owned(), format!("0x{hex}")] {
+        let found = only(&with_change(vec![op_return(text.as_bytes())]));
+        assert_eq!((found.level, found.kind, found.reason), (Level::Clear, Kind::Key, Reason::PrivateKey));
+        assert_eq!(found.preview, text);
+    }
+    for secret in [[0xE9; 32], [7; 32]] {
+        for compressed in [true, false] {
+            let text = wif(secret, compressed);
+            let found = only(&with_change(vec![op_return(text.as_bytes())]));
+            assert_eq!(
+                (found.level, found.kind, found.reason),
+                (Level::Clear, Kind::Key, Reason::PrivateKey),
+                "{text}"
+            );
+            assert_eq!(found.preview, text);
+        }
+    }
+    // The curve order is not a scalar, and a broken checksum is not a key.
+    let order = format!("{}e", "f".repeat(63));
+    let scan = scan_tx(&with_change(vec![op_return(order.as_bytes())]));
+    assert!(scan.findings.iter().all(|f| f.kind != Kind::Key), "{scan:?}");
+    let mut broken = wif([0xE9; 32], true);
+    broken.pop();
+    broken.push('5');
+    let scan = scan_tx(&with_change(vec![op_return(broken.as_bytes())]));
+    assert!(scan.findings.iter().all(|f| f.kind != Kind::Key), "{scan:?}");
+}
+
+#[test]
+fn mnemonic_phrases() {
+    let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    let found = only(&with_change(vec![op_return(phrase.as_bytes())]));
+    assert_eq!(
+        (found.level, found.kind, found.reason, found.count),
+        (Level::Clear, Kind::Mnemonic, Reason::Mnemonic, 12)
+    );
+    assert_eq!(found.preview, phrase);
+
+    // A passphrase after the phrase is kept in the finding.
+    let found = only(&with_change(vec![op_return(format!("{phrase} my horse and me").as_bytes())]));
+    assert_eq!(found.kind, Kind::Mnemonic);
+    assert!(found.preview.ends_with("my horse and me"), "{}", found.preview);
+
+    // A wrong checksum needs a human look.
+    let found = only(&with_change(vec![op_return(phrase.replace(" about", " ability").as_bytes())]));
+    assert_eq!((found.level, found.kind), (Level::Possible, Kind::Mnemonic));
+
+    // An inscription of a phrase is labelled the same way.
+    let found = only(&inscription(some_txid(2), "text/plain", phrase.as_bytes()));
+    assert_eq!((found.view, found.kind, found.level), (View::Inscriptions, Kind::Mnemonic, Level::Clear));
 }
 
 #[test]
@@ -287,6 +347,21 @@ fn stamp_token_records() {
 fn pool_tags_and_markers_are_routine() {
     let found = only(&with_change(vec![op_return(b"omni\0\0\0\0\0\0\0\x1f\0\0\0\0\x05\xf5\xe1\0")]));
     assert_eq!((found.level, found.reason), (Level::Repeated, Reason::Marker));
+}
+
+#[test]
+fn service_tags_are_not_part_of_the_message() {
+    for (data, text) in [
+        (&b"EW Be kind and reasonable to all you meet."[..], "Be kind and reasonable to all you meet."),
+        (b"EWSecond message on the wall", "Second message on the wall"),
+        (b"EWAN wrote this message here", "EWAN wrote this message here"),
+    ] {
+        let found = only(&with_change(vec![op_return(data)]));
+        assert_eq!(found.preview, text);
+        assert_eq!(found.start as usize, data.len() - text.len());
+        assert_ne!(found.reason, Reason::Marker);
+    }
+    assert!(scan_tx(&with_change(vec![op_return(b"EW ")])).findings.is_empty());
 }
 
 #[test]

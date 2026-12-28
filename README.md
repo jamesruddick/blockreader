@@ -6,7 +6,7 @@ BlockReader reads the copy of the blockchain that Bitcoin Core already keeps on 
 
 ![The Discoveries page, a list of messages with the block each was found in](docs/discoveries.png)
 
-- **Finds** text, ASCII art, images, documents, archives, Ordinals inscriptions, Counterparty records, and Bitcoin Stamps
+- **Finds** text, ASCII art, images, documents, archives, Ordinals inscriptions, Counterparty records, Bitcoin Stamps, private keys in hex or WIF, and mnemonic phrases in any BIP39 language, with or without a passphrase
 - **Rejoins** files that were split over many outputs, transactions, or blocks
 - **Says why** each item was flagged, and lets you correct it
 - **Follows** new blocks as they arrive, with a list of what is new

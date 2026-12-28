@@ -35,7 +35,7 @@ export function bitcoin(sats: number): string {
 }
 
 export const LEVELS: Level[] = ['clear', 'possible', 'repeated', 'raw'];
-export const KINDS: Kind[] = ['text', 'image', 'document', 'archive', 'media', 'web', 'token', 'data'];
+export const KINDS: Kind[] = ['text', 'image', 'document', 'archive', 'media', 'web', 'token', 'data', 'key', 'mnemonic'];
 
 export const levelName: Record<Level, string> = { clear: 'Clear', possible: 'Possible', repeated: 'Repeated', raw: 'Raw' };
 export const levelHint: Record<Level, string> = {
@@ -53,6 +53,8 @@ export const kindName: Record<Kind, string> = {
   web: 'Web Page',
   token: 'Token Record',
   data: 'Data',
+  key: 'Private Key',
+  mnemonic: 'Mnemonic Phrase',
 };
 export const viewName: Record<View, string> = { discoveries: 'Discoveries', inscriptions: 'Inscriptions', stamps: 'Stamps' };
 export const statusName: Record<JoinStatus, string> = { verified: 'Verified', likely: 'Likely', incomplete: 'Incomplete' };

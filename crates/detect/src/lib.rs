@@ -6,6 +6,7 @@ pub mod file;
 pub mod finding;
 pub mod image;
 pub mod join;
+mod keys;
 mod markers;
 mod ordinals;
 mod scan;
@@ -20,7 +21,7 @@ pub use scan::{Candidate, TxScan, scan_tx};
 pub use source::{Field, Group, Source, Stream, stream};
 
 /// Raise this whenever a change to the rules can change results, so the page can offer a rescan.
-pub const DETECTOR_VERSION: u32 = 1;
+pub const DETECTOR_VERSION: u32 = 3;
 
 /// Longest text kept in the index for one finding.
 pub const PREVIEW_CHARS: usize = 200;

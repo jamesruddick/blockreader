@@ -7,6 +7,7 @@ use crate::counterparty;
 use crate::file::{self, Check, FileType, Header};
 use crate::finding::{Encoding, Finding, Kind, Level, Reason, View};
 use crate::join::{self, decompress};
+use crate::keys;
 use crate::markers;
 use crate::ordinals::{self, Envelope};
 use crate::source::{self, Field, Group, Source, Span, Stream, stream};
@@ -91,12 +92,12 @@ fn file_finding(file: FileType, source: Source, start: usize, len: usize, level:
     }
 }
 
-fn text_finding(source: Source, start: usize, data: &[u8], verdict: Verdict) -> Finding {
+fn text_finding(source: Source, start: usize, data: &[u8], kind: Kind, verdict: Verdict) -> Finding {
     let text = String::from_utf8_lossy(data);
     Finding {
         view: View::Discoveries,
         level: verdict.level,
-        kind: Kind::Text,
+        kind,
         mime: None,
         source,
         start: start as u32,
@@ -279,7 +280,12 @@ impl Scanner<'_> {
             finding.level = Level::Repeated;
             finding.reason = Reason::TokenRecord;
         } else {
-            finding.text_key = Some(text::key(&String::from_utf8_lossy(&body)));
+            let text = String::from_utf8_lossy(&body);
+            finding.text_key = Some(text::key(&text));
+            if let Some(hit) = keys::recognize(&text).into_iter().next() {
+                (finding.kind, finding.level, finding.reason, finding.count) =
+                    (hit.kind, hit.level, hit.reason, hit.count);
+            }
         }
     }
 
@@ -485,7 +491,7 @@ impl Scanner<'_> {
             (Some(file), _) => file_finding(file, source, file::HEADER_LEN, len, Level::Clear, Reason::Checksum),
             (None, Ok(_)) => {
                 let verdict = Verdict { level: Level::Clear, reason: Reason::Checksum, count: 0 };
-                text_finding(source, file::HEADER_LEN, body, verdict)
+                text_finding(source, file::HEADER_LEN, body, Kind::Text, verdict)
             }
             (None, Err(_)) => {
                 let mut f = file_finding(FileType::Zip, source, file::HEADER_LEN, len, Level::Clear, Reason::Checksum);
@@ -517,8 +523,29 @@ impl Scanner<'_> {
             if matches!(source, Source::Raw(_)) {
                 skip_opcode(&stream.data, &mut run);
             }
+            if deliberate && !coinbase && run.start == 0 {
+                let tag = markers::message_tag(&stream.data[..run.len]);
+                (run.start, run.len) = (tag, run.len - tag);
+            }
+            if run.len == 0 {
+                continue;
+            }
             let bytes = &stream.data[run.start..run.start + run.len];
             let text = String::from_utf8_lossy(bytes);
+            // A private key or a mnemonic phrase is what it is, wherever it sits in the run.
+            let hits = keys::recognize(&text);
+            if !hits.is_empty() {
+                for hit in hits {
+                    let data = &stream.data[run.start + hit.from..run.start + hit.to];
+                    let verdict = Verdict { level: hit.level, reason: hit.reason, count: hit.count };
+                    self.add(text_finding(source, run.start + hit.from, data, hit.kind, verdict), stream);
+                    added += 1;
+                }
+                if !coinbase {
+                    self.note_list(bytes);
+                }
+                continue;
+            }
             // Miners put random bytes next to their tags, so short runs there prove nothing.
             let whole = deliberate && !coinbase && run.len * 2 >= stream.data.len();
             let lower = text.trim().to_lowercase();
@@ -537,7 +564,7 @@ impl Scanner<'_> {
                 (None, Some(v)) => v,
                 (None, None) => continue,
             };
-            self.add(text_finding(source, run.start, bytes, verdict), stream);
+            self.add(text_finding(source, run.start, bytes, Kind::Text, verdict), stream);
             added += 1;
             if !coinbase {
                 self.note_list(bytes);

@@ -137,7 +137,6 @@ const PROTOCOLS: &[&str] = &[
     "cntrprty",
     "epobc",
     "eternitywall",
-    "ew ",
     "ewa ",
     "spk",
     "stampery",
@@ -193,6 +192,16 @@ const PROTOCOLS: &[&str] = &[
     "b2mint",
     "bridge",
 ];
+
+/// The length of a tag a service put in front of a message someone wrote, such as Eternity Wall's
+/// `EW `. Its first messages left out the space.
+pub fn message_tag(text: &[u8]) -> usize {
+    match text {
+        [b'E', b'W', b' ', ..] => 3,
+        [b'E', b'W', upper, lower, ..] if upper.is_ascii_uppercase() && lower.is_ascii_lowercase() => 2,
+        _ => 0,
+    }
+}
 
 pub fn is_pool_tag(lower: &str) -> bool {
     POOLS.iter().any(|tag| lower.contains(tag))

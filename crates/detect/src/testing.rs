@@ -6,7 +6,7 @@ use bitcoin::absolute::LockTime;
 use bitcoin::hashes::Hash;
 use bitcoin::opcodes::OP_FALSE;
 use bitcoin::opcodes::all::{
-    OP_CHECKMULTISIG, OP_CHECKSIG, OP_DUP, OP_ENDIF, OP_EQUALVERIFY, OP_HASH160, OP_IF, OP_PUSHNUM_1, OP_RETURN,
+    OP_CHECKMULTISIG, OP_CHECKSIG, OP_DUP, OP_ENDIF, OP_EQUALVERIFY, OP_HASH160, OP_IF, OP_RETURN,
 };
 use bitcoin::script::{Builder, PushBytesBuf};
 use bitcoin::{Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness, transaction};
@@ -228,9 +228,4 @@ pub fn pdf(text: &str) -> Vec<u8> {
     let body = format!("%PDF-1.4\n1 0 obj\n<< /Title ({text}) >>\nendobj\n");
     let at = body.len();
     format!("{body}xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 >>\nstartxref\n{at}\n%%EOF\n").into_bytes()
-}
-
-/// A script that is only an opcode, for outputs nobody reads.
-pub fn anyone() -> ScriptBuf {
-    Builder::new().push_opcode(OP_PUSHNUM_1).into_script()
 }

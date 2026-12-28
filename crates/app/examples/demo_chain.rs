@@ -11,7 +11,7 @@ use std::path::Path;
 
 use bitcoin::consensus::deserialize;
 use bitcoin::script::Builder;
-use bitcoin::{Block, Transaction, Txid};
+use bitcoin::{Block, NetworkKind, PrivateKey, Transaction, Txid};
 use chain::testing::{Folder, genesis, mine};
 use detect::testing::*;
 use image::ImageFormat;
@@ -57,6 +57,12 @@ fn contents() -> Vec<(u32, Transaction)> {
     ] {
         all.push((height, say(u64::from(height), text)));
     }
+    // A private key and a mnemonic phrase, the way wallets get stuck in the chain.
+    let secret = bitcoin::secp256k1::SecretKey::from_slice(&[0xE9; 32]).unwrap();
+    all.push((1600, say(16, &PrivateKey::new(secret, NetworkKind::Main).to_wif())));
+    let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    all.push((1601, say(17, &format!("{phrase} a passphrase of my own"))));
+    all.push((1602, say(18, "的 的 的 的 的 的 的 的 的 的 的 在")));
     let long = "It was a quiet evening and the harbor lights were already on. ".repeat(40);
     all.push((230, tx(&[(some_txid(77), 0)], in_addresses(&with_checksum(long.as_bytes())))));
 
@@ -110,6 +116,7 @@ fn contents() -> Vec<(u32, Transaction)> {
     all.push((1806, poem));
     let pointer = envelope(Builder::new(), "", &[(11, id)], b"");
     all.push((1850, reveal(tx(&[(some_txid(6102), 0)], vec![change(1)]), pointer)));
+    all.push((1807, inscription(some_txid(6103), "text/plain;charset=utf-8", phrase.as_bytes())));
     for n in 0..60 {
         let token = format!("{{\"p\":\"brc-20\",\"op\":\"mint\",\"tick\":\"demo\",\"amt\":\"{n}\"}}");
         all.push((1900 + n, inscription(some_txid(6200 + u64::from(n)), "text/plain", token.as_bytes())));

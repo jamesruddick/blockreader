@@ -48,6 +48,8 @@ codes! {
         Web = 5 => "web",
         Token = 6 => "token",
         Data = 7 => "data",
+        Key = 8 => "key",
+        Mnemonic = 9 => "mnemonic",
     }
 }
 
@@ -83,6 +85,8 @@ pub enum Reason {
     StampBroken = 21,
     ChecksumPartial = 22,
     Code = 23,
+    PrivateKey = 24,
+    Mnemonic = 25,
 }
 
 impl Reason {
@@ -113,6 +117,8 @@ impl Reason {
             StampBroken,
             ChecksumPartial,
             Code,
+            PrivateKey,
+            Mnemonic,
         ]
         .get(code as usize)
         .copied()
@@ -145,6 +151,9 @@ impl Reason {
             Self::StampBroken => "Marked as a Bitcoin Stamp, but the image could not be confirmed".into(),
             Self::ChecksumPartial => "Has a length and checksum, but part of the data is missing".into(),
             Self::Code => "A code or number rather than words".into(),
+            Self::PrivateKey if count == 1 => "A private key in WIF format".into(),
+            Self::PrivateKey => "64 hex digits, which could be a private key or a transaction ID".into(),
+            Self::Mnemonic => format!("A mnemonic phrase of {count} words"),
         }
     }
 }
