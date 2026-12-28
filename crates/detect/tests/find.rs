@@ -146,6 +146,18 @@ fn private_keys_in_hex_and_wif() {
 }
 
 #[test]
+fn keys_after_bytes_that_are_not_utf8() {
+    let key = wif([0xE9; 32], true);
+    // Long runs either side of a stray byte are read as one, and the stray byte is not UTF-8.
+    let mut message = b"Hello there my old friend\xffand after all of that\x80\x81the key is ".to_vec();
+    message.extend_from_slice(key.as_bytes());
+    let tx = with_change(vec![op_return(&message)]);
+    let scan = scan_tx(&tx);
+    let found = scan.findings.iter().find(|f| f.kind == Kind::Key).expect("the key is found");
+    assert_eq!(bytes(&tx, found), key.as_bytes());
+}
+
+#[test]
 fn mnemonic_phrases() {
     let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     let found = only(&with_change(vec![op_return(phrase.as_bytes())]));

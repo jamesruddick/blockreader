@@ -1,5 +1,7 @@
 //! Finds readable text in bytes and judges whether it says something.
 
+use std::borrow::Cow;
+
 use bitcoin::hashes::{Hash, sha256};
 
 use crate::finding::{Level, Reason};
@@ -241,6 +243,20 @@ pub fn judge(text: &str, deliberate: bool) -> Option<Verdict> {
 }
 
 /// Text for lists: capped, with control characters taken out.
+/// The bytes as text of exactly the same length, so a position in one is the same in the other.
+/// Each byte that is not UTF-8 becomes one placeholder, where a lossy conversion would use three.
+pub fn same_length(data: &[u8]) -> Cow<'_, str> {
+    if let Ok(text) = std::str::from_utf8(data) {
+        return Cow::Borrowed(text);
+    }
+    let mut text = String::with_capacity(data.len());
+    for chunk in data.utf8_chunks() {
+        text.push_str(chunk.valid());
+        text.extend(std::iter::repeat_n('\u{1A}', chunk.invalid().len()));
+    }
+    Cow::Owned(text)
+}
+
 pub fn preview(data: &[u8], max: usize) -> String {
     let head = &data[..data.len().min(max * 4)];
     let text = String::from_utf8_lossy(head);

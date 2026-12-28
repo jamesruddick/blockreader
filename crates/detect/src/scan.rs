@@ -534,7 +534,7 @@ impl Scanner<'_> {
             let text = String::from_utf8_lossy(bytes);
             // A private key or a mnemonic phrase is what it is, wherever it sits in the run. One
             // that cannot be proven, such as a hex key, does not hide the message around it.
-            let hits = keys::recognize(&text);
+            let hits = keys::recognize(&text::same_length(bytes));
             let proven = hits.iter().any(|hit| hit.level == Level::Clear);
             for hit in hits {
                 let data = &stream.data[run.start + hit.from..run.start + hit.to];
