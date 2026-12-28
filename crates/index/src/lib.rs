@@ -199,10 +199,6 @@ impl Db {
         })
     }
 
-    pub fn has_previews(&self) -> bool {
-        lock(&self.writer).previews.is_some()
-    }
-
     /// Forgets previews of routine tokens. The space is reused for later previews.
     pub fn drop_routine_previews(&self) -> rusqlite::Result<()> {
         let _alone = self.gate.write().unwrap_or_else(PoisonError::into_inner);

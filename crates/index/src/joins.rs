@@ -322,3 +322,38 @@ impl Db {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finished_files_are_dropped_once_past_reorganization_depth() {
+        let dir = std::env::temp_dir().join(format!("blockreader-index-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir, false).unwrap();
+        let (done, waiting) = (Id::new(1, 1, 0), Id::new(2, 1, 0));
+        db.session(|s| {
+            for root in [done, waiting] {
+                let open = OpenJoin {
+                    root,
+                    tail: [root.height() as u8; 32],
+                    height: root.height(),
+                    pieces: vec![],
+                    data: vec![1],
+                };
+                s.put_open(&open)?;
+            }
+            s.close_open(done, 10)?;
+            s.prune_open(10 + KEEP_CLOSED)?;
+            assert_eq!(s.open_count(done)?, 1);
+            s.prune_open(11 + KEEP_CLOSED)?;
+            assert_eq!((s.open_count(done)?, s.open_count(waiting)?), (0, 1));
+            Ok(())
+        })
+        .unwrap();
+        drop(db);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

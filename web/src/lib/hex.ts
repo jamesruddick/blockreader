@@ -1,6 +1,6 @@
 import type { Span } from '@/api/types';
 
-export const ROW = 16;
+const ROW = 16;
 
 export interface Range {
   start: number;

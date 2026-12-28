@@ -18,7 +18,7 @@ export function recall(key: string): string | null {
 }
 
 /** Whether to show blurred previews. Null until someone has read the warning and chosen. */
-export type PreviewChoice = 'on' | 'off' | null;
+type PreviewChoice = 'on' | 'off' | null;
 
 const saved = recall('previews');
 const previews = createStore<PreviewChoice>(saved === 'on' || saved === 'off' ? saved : null);

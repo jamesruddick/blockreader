@@ -419,7 +419,8 @@ fn save(app: &App, blocks: &[Scanned]) -> Result<(), String> {
     app.db
         .commit(&entries, DETECTOR_VERSION, routine, corrected, |session| {
             let joiner = Joiner { app, session };
-            entries.iter().zip(&joins).try_for_each(|(block, same)| joiner.block(block, same))
+            entries.iter().zip(&joins).try_for_each(|(block, same)| joiner.block(block, same))?;
+            session.prune_open(entries.last().map_or(0, |b| b.height))
         })
         .map_err(|e| describe_sql(&e))
 }

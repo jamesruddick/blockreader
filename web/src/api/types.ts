@@ -1,6 +1,6 @@
 export type Level = 'clear' | 'possible' | 'repeated' | 'raw';
 export type View = 'discoveries' | 'inscriptions' | 'stamps';
-export type Kind = 'text' | 'image' | 'document' | 'archive' | 'media' | 'web' | 'token' | 'data';
+export type Kind = 'text' | 'image' | 'document' | 'archive' | 'media' | 'web' | 'token' | 'data' | 'key' | 'mnemonic';
 export type JoinStatus = 'verified' | 'likely' | 'incomplete';
 export type JoinMethod = 'same-transaction' | 'checksum' | 'list' | 'spending' | 'linked-text';
 export type Verdict = 'real' | 'not';
@@ -184,11 +184,7 @@ export interface Lookup {
   unknownTx?: string;
 }
 
-export interface NewItems extends Page<Finding> {
-  ready: boolean;
-}
-
-export type Stage = 'starting' | 'reading-headers' | 'scanning' | 'up-to-date' | 'limit-reached' | 'disk-full' | 'stopped' | 'failed';
+type Stage = 'starting' | 'reading-headers' | 'scanning' | 'up-to-date' | 'limit-reached' | 'disk-full' | 'stopped' | 'failed';
 export type Counts = [number, number, number, number];
 
 export interface Storage {
