@@ -6,9 +6,5 @@ services:
       - 8400:8400
     volumes:
       - ${BLOCKS_DIR:?Set BLOCKS_DIR to your blocks folder}:/blocks:ro
-      - reader-data:/data
-      - ./backups:/backups
+      - ./data:/data
     restart: unless-stopped
-
-volumes:
-  reader-data:

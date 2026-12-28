@@ -189,7 +189,7 @@ Both the block files and the index are on an internal SSD.
   - Notes on joined items use a hash of the rebuilt content.
   - Never drop a note that no longer matches. List it as **Unattached**.
 - **Backups:** once a day, use SQLite's backup function, not a plain file copy, which can miss recent changes. Keep the last 14 copies.
-- **Keep backups outside the Docker volume**, in a normal folder. Otherwise `docker compose down -v` would delete the notes and every backup together.
+- **Keep backups in a `backups` folder inside the data folder.** With Docker, make the data folder a normal folder, not a Docker volume, so `docker compose down -v` cannot delete the notes and backups.
 - **Upgrades:** version all three files. Back up `notes.db` before changing its structure.
 
 ### The 100 GB limit
@@ -327,12 +327,8 @@ services:
       - 8400:8400
     volumes:
       - ${BLOCKS_DIR:?Set BLOCKS_DIR to your blocks folder}:/blocks:ro
-      - reader-data:/data
-      - ./backups:/backups
+      - ./data:/data
     restart: unless-stopped
-
-volumes:
-  reader-data:
 ```
 
 The health check and `SQLITE_TMPDIR` are set in the `Dockerfile`. Put the folder in a `.env` file next to `compose.yaml`, then run `docker compose up -d`:
@@ -352,8 +348,7 @@ Use the real folder if Bitcoin Core was set up with a custom data or blocks fold
 Open `http://localhost:8400` on that computer, or `http://<computer's IP address>:8400` on other devices.
 
 - **Windows and macOS:** Docker reads shared folders through a virtual machine, which can be much slower. If the scan is too slow, use the standalone program.
-- **Windows and macOS:** keep the index in the Docker volume, not a shared folder, and give Docker Desktop's disk enough room for the 100 GB limit.
-- **Linux:** the container's user must be able to read the blocks folder and write to `/data` and `./backups`. Bitcoin Core often keeps its folder private to one user, so document setting `PUID` and `PGID` in `.env` to match, and test that the data volume is still writable.
+- **Linux:** the container's user must be able to read the blocks folder and write to `./data`. Bitcoin Core often keeps its folder private to one user, so document setting `PUID` and `PGID` in `.env` to match, and test that the data folder is still writable.
 - **Computer names:** to open the page by name, such as `http://my-pc.local:8400`, add the name to `ALLOWED_HOSTS` under `environment:` in `compose.yaml`.
 
 ### Without Docker
@@ -415,7 +410,7 @@ Everything in this document is built together as one complete release. There are
 - [ ] Tests, formatting, linting and dependency security checks run on every change
 - [ ] A full scan has been completed on a real chain, with time, memory and index size recorded
 - [ ] Killing the container at any point loses no notes and does not damage the index
-- [ ] Restoring `notes.db` from a backup has been tested, including after deleting the Docker volume
+- [ ] Restoring `notes.db` from a backup has been tested, including after `docker compose down -v`
 - [ ] Upgrading from the previous version has been tested
 - [ ] `amd64` and `arm64` images, and standalone programs for each system, are built and published with version numbers
 - [ ] Errors are shown in plain language: missing folder, pruned node, no permission, disk full

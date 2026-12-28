@@ -41,7 +41,7 @@ You need:
 2. Start it:
 
    ```bash
-   mkdir -p backups
+   mkdir -p data
    docker compose up -d
    ```
 
@@ -58,7 +58,6 @@ Use the real folder if Bitcoin Core was set up with a custom data or blocks fold
 ### Windows and macOS
 
 - Docker reads shared folders through a virtual machine, which can be much slower. If the scan is too slow, use the standalone program below.
-- Leave the index in the Docker volume, and give Docker Desktop's disk enough room for the storage limit.
 
 ### Linux
 
@@ -69,10 +68,10 @@ PUID=1000
 PGID=1000
 ```
 
-That user also has to own `./backups`. If you change the user later, the data volume keeps its old owner. Fix that once with:
+That user also has to own `./data`. If you change the user later, fix the folder once with:
 
 ```bash
-docker run --rm -v blockreader_reader-data:/data alpine chown -R 1000:1000 /data
+sudo chown -R 1000:1000 data
 ```
 
 ## Run It Without Docker
@@ -103,13 +102,13 @@ The page opens by `localhost` or IP address. To open it by name, such as `http:/
 
 ## Backups
 
-Notes, bookmarks, and corrections are backed up once a day, and the last 14 copies are kept. With Docker they are in `./backups`, outside the data volume, so `docker compose down -v` does not delete them.
+Notes, bookmarks, and corrections are backed up once a day, and the last 14 copies are kept. They are in `backups` inside the data folder, which is `./data/backups` with Docker. Copy that folder to another disk to be safe if this one fails.
 
 To restore one, stop BlockReader and name the file:
 
 ```bash
 docker compose down
-docker compose run --rm blockreader restore /backups/notes-2026-01-31.db
+docker compose run --rm blockreader restore /data/backups/notes-2026-01-31.db
 docker compose up -d
 ```
 

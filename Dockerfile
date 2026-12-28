@@ -12,14 +12,14 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY --from=web /src/web/dist ./web/dist
 RUN cargo build --release --locked --bin blockreader \
-  && mkdir -p /out/data /out/backups \
-  && chmod 1777 /out/data /out/backups \
+  && mkdir -p /out/data \
+  && chmod 1777 /out/data \
   && cp target/release/blockreader /out/
 
 FROM gcr.io/distroless/cc-debian13:nonroot
-# The folders keep their open permissions, so a new volume works with any "user:" setting.
+# The folder keeps its open permissions, so a new volume works with any "user:" setting.
 COPY --from=app /out/ /
-ENV BLOCKREADER_BLOCKS=/blocks BLOCKREADER_DATA=/data BLOCKREADER_BACKUPS=/backups SQLITE_TMPDIR=/data/tmp
+ENV BLOCKREADER_BLOCKS=/blocks BLOCKREADER_DATA=/data SQLITE_TMPDIR=/data/tmp
 VOLUME /data
 EXPOSE 8400
 HEALTHCHECK CMD ["/blockreader", "health"]
