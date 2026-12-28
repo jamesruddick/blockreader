@@ -17,11 +17,7 @@ env:
 
 jobs:
   rust:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,7 +35,6 @@ jobs:
       - run: cargo test --locked
 
       - name: Fuzz the parsers
-        if: runner.os == 'Linux'
         run: cargo test --release --locked -p detect --test fuzz
         env:
           FUZZ_ROUNDS: 200000

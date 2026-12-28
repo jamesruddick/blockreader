@@ -21,7 +21,7 @@ Find the messages, images and files hidden in the Bitcoin blockchain, and browse
 | Scanner, joiner and local server | Rust | Parses a very large amount of binary data and uses all CPU cores |
 | Web page | TypeScript, React, Vite, managed with pnpm | Fast to develop and easy to make responsive |
 | Index, previews and notes | SQLite, in three separate files | Nothing extra to run. The index can be rebuilt, and previews dropped, without touching notes |
-| Packaging | Docker, for `amd64` and `arm64` | One setup for Windows, macOS and Linux. A standalone program is also provided |
+| Packaging | Docker, for `amd64` and `arm64` | One setup for Windows, macOS and Linux. It can also be built and run as a standalone program |
 
 ### Could it all be Node?
 
@@ -356,7 +356,7 @@ Open `http://localhost:8400` on that computer, or `http://<computer's IP address
 
 ### Without Docker
 
-The same program is also released on its own for each system. Both versions use the same settings and data files.
+The same program can also be built and run on its own. Both versions use the same settings and data files.
 
 ```bash
 blockreader --blocks "/path/to/Bitcoin/blocks" --data "./blockreader-data"

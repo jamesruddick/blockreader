@@ -76,10 +76,13 @@ sudo chown -R 1000:1000 data
 
 ## Run It Without Docker
 
-Download the program for your system from the releases page, unpack it, and run:
+Build it from this folder with a current stable [Rust](https://rustup.rs), [Node](https://nodejs.org) 24 or newer, and [pnpm](https://pnpm.io), then run it:
 
 ```bash
-blockreader --blocks "/path/to/Bitcoin/blocks" --data "./blockreader-data"
+pnpm --dir web install
+pnpm --dir web build
+cargo build --release --locked
+target/release/blockreader --blocks "/path/to/Bitcoin/blocks" --data "./blockreader-data"
 ```
 
 Then open `http://localhost:8400`. Stop it with Ctrl+C. It continues where it left off next time.
