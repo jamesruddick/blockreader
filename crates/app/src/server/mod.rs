@@ -6,6 +6,7 @@ mod export;
 mod files;
 mod findings;
 mod guard;
+mod keys;
 mod notes;
 mod page;
 mod status;
@@ -74,6 +75,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/history", get(notes::history))
         .route("/history/{id}/undo", post(notes::undo))
         .route("/export", get(export::export))
+        .route("/keys", get(keys::list))
         .fallback(|| async { ApiError::not_found("There is nothing at this address.") });
     Router::new()
         .nest("/api", api)

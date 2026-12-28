@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { send } from '@/api/client';
+import { send, url } from '@/api/client';
 import { refreshStatus, useStatus } from '@/api/status';
 import type { Status } from '@/api/types';
 import { Button } from '@/components/button';
@@ -179,6 +179,11 @@ export function SettingsPage() {
         }>
         <ExportLinks label="Bookmarks and Notes" query={{ what: 'notes' }} />
       </Topic>
+      <p className="mt-6 text-xs text-faint">
+        <a href={url('/keys')} download>
+          keys.txt
+        </a>
+      </p>
     </>
   );
 }

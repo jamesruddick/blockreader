@@ -822,6 +822,24 @@ fn exports_follow_the_filters() {
 }
 
 #[test]
+fn every_key_and_phrase_is_listed_once() {
+    let secret = bitcoin::secp256k1::SecretKey::from_slice(&[0xE9; 32]).unwrap();
+    let wif = bitcoin::PrivateKey::new(secret, bitcoin::NetworkKind::Main).to_wif();
+    let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    let mut node = Node::new();
+    node.add(vec![say(some_txid(1), &format!("the key is {wif} use it well"))]);
+    node.add(vec![say(some_txid(2), phrase)]);
+    node.add(vec![say(some_txid(3), &format!("again {wif}"))]);
+    let app = node.scanned();
+    let client = Client::new(&app);
+    let reply = client.get("/api/keys");
+    assert_eq!(reply.status, 200);
+    assert!(reply.head.contains("attachment; filename=\"keys.txt\""), "{}", reply.head);
+    let text = String::from_utf8(reply.body).unwrap();
+    assert_eq!(text.lines().collect::<Vec<_>>(), [wif.as_str(), phrase]);
+}
+
+#[test]
 fn lookups_recognize_what_was_typed() {
     let node = mixed_chain();
     let app = node.scanned();
