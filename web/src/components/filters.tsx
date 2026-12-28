@@ -1,7 +1,8 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import type { Level } from '@/api/types';
 import { KINDS, kindName, LEVELS, levelHint, levelName } from '@/lib/format';
 import { Button } from './button';
+import { Icon } from './icon';
 
 interface Props {
   params: URLSearchParams;
@@ -12,7 +13,7 @@ interface Props {
 function Label({ name, children, className = '' }: { name: string; children: ReactNode; className?: string }) {
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: the control is passed in as a child
-    <label className={`block text-sm font-medium ${className}`}>
+    <label className={`block min-w-0 text-sm font-medium ${className}`}>
       <span className="mb-1 block">{name}</span>
       {children}
     </label>
@@ -21,9 +22,13 @@ function Label({ name, children, className = '' }: { name: string; children: Rea
 
 export const levelsOf = (params: URLSearchParams) => (params.get('level') ?? 'clear').split(',') as Level[];
 
+/** Filters that fold away on smaller screens. Level and text stay in view everywhere. */
+const FOLDED = ['kind', 'from', 'to'];
+
 export function Filters({ params, onChange }: Props) {
   const levels = levelsOf(params);
   const [open, setOpen] = useState(false);
+  const more = useId();
   const saved = { q: params.get('q') ?? '', from: params.get('from') ?? '', to: params.get('to') ?? '' };
   const [typed, setTyped] = useState(saved);
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the address, which other controls change too
@@ -38,61 +43,67 @@ export function Filters({ params, onChange }: Props) {
     const next = LEVELS.filter(l => (l === level ? !levels.includes(l) : levels.includes(l)));
     if (next.length > 0) onChange({ level: next.join(',') === 'clear' ? '' : next.join(',') });
   };
-  const active = ['q', 'level', 'kind', 'from', 'to', 'order'].filter(name => params.get(name)).length;
+  const active = ['q', 'level', 'kind', 'from', 'to', 'order'].some(name => params.get(name));
+  const folded = FOLDED.filter(name => params.get(name)).length;
 
   return (
-    <div className="mb-4">
-      <Button className="w-full lg:hidden" aria-expanded={open} onClick={() => setOpen(o => !o)}>
-        {open ? 'Hide Filters' : 'Filters'}
-        {active > 0 && !open && ` (${active} On)`}
-      </Button>
-      <form
-        onSubmit={submit}
-        className={`${open ? 'max-lg:mt-4' : 'max-lg:hidden'} grid gap-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]`}>
-        <fieldset className="sm:col-span-full">
-          <legend className="mb-1 text-sm font-medium">Level</legend>
-          <div className="flex flex-wrap gap-2">
-            {LEVELS.map(level => (
-              <Button key={level} aria-pressed={levels.includes(level)} title={levelHint[level]} onClick={() => toggle(level)}>
-                {levelName[level]}
-              </Button>
-            ))}
-          </div>
-        </fieldset>
-        <Label name="Text" className="max-lg:sm:col-span-full">
-          <input className="field font-normal" type="search" maxLength={200} placeholder="Words to Find" value={typed.q} onChange={type('q')} />
-        </Label>
-        <Label name="Type">
-          <select className="field font-normal" value={params.get('kind') ?? ''} onChange={e => onChange({ kind: e.target.value })}>
-            <option value="">All Types</option>
-            {KINDS.map(kind => (
-              <option key={kind} value={kind}>
-                {kindName[kind]}
-              </option>
-            ))}
-          </select>
-        </Label>
-        <Label name="Order">
-          <select className="field font-normal" value={params.get('order') ?? ''} onChange={e => onChange({ order: e.target.value })}>
-            <option value="">Oldest First</option>
-            <option value="newest">Newest First</option>
-          </select>
-        </Label>
-        <Label name="From Block">
-          <input className="field font-normal" type="number" min={0} max={4294967295} placeholder="First" value={typed.from} onChange={type('from')} />
-        </Label>
-        <Label name="To Block">
-          <input className="field font-normal" type="number" min={0} max={4294967295} placeholder="Last" value={typed.to} onChange={type('to')} />
-        </Label>
-        <div className="flex items-end gap-2 max-lg:sm:col-span-full">
-          <Button type="submit" look="primary" className="max-lg:flex-1">
-            Apply
-          </Button>
-          {active > 0 && (
-            <Button className="max-lg:flex-1" onClick={() => onChange({ q: '', level: '', kind: '', from: '', to: '', order: '' })}>
-              Clear
+    <div className="mb-6 grid gap-4">
+      <fieldset>
+        <legend className="mb-1 text-sm font-medium">Level</legend>
+        <div className="flex flex-wrap gap-2">
+          {LEVELS.map(level => (
+            <Button key={level} aria-pressed={levels.includes(level)} title={levelHint[level]} onClick={() => toggle(level)}>
+              {levelName[level]}
             </Button>
-          )}
+          ))}
+        </div>
+      </fieldset>
+      <form onSubmit={submit} className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(9rem,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end lg:gap-3">
+        <div className="flex items-end gap-2">
+          <Label name="Text" className="flex-1">
+            <input
+              className="field font-normal"
+              type="search"
+              enterKeyHint="search"
+              maxLength={200}
+              placeholder="Words to Find"
+              value={typed.q}
+              onChange={type('q')}
+            />
+          </Label>
+          <Button className="lg:hidden" aria-expanded={open} aria-controls={more} onClick={() => setOpen(o => !o)}>
+            <Icon name="settings" className="size-4" />
+            {open ? 'Hide Filters' : 'Filters'}
+            {folded > 0 && !open && ` (${folded} On)`}
+          </Button>
+        </div>
+        <div id={more} className={`${open ? 'grid' : 'hidden'} grid-cols-2 gap-4 sm:grid-cols-3 lg:contents`}>
+          <Label name="Type" className="max-sm:col-span-full">
+            <select className="field font-normal" value={params.get('kind') ?? ''} onChange={e => onChange({ kind: e.target.value })}>
+              <option value="">All Types</option>
+              {KINDS.map(kind => (
+                <option key={kind} value={kind}>
+                  {kindName[kind]}
+                </option>
+              ))}
+            </select>
+          </Label>
+          <Label name="From Block">
+            <input className="field font-normal" type="number" min={0} max={4294967295} placeholder="First" value={typed.from} onChange={type('from')} />
+          </Label>
+          <Label name="To Block">
+            <input className="field font-normal" type="number" min={0} max={4294967295} placeholder="Last" value={typed.to} onChange={type('to')} />
+          </Label>
+          <div className="col-span-full flex items-end gap-2 lg:col-auto">
+            <Button type="submit" look="primary" className="max-lg:flex-1">
+              Apply
+            </Button>
+            {active && (
+              <Button className="max-lg:flex-1" onClick={() => onChange({ q: '', level: '', kind: '', from: '', to: '', order: '' })}>
+                Clear
+              </Button>
+            )}
+          </div>
         </div>
       </form>
     </div>

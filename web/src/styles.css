@@ -173,11 +173,11 @@
 
 .strip-slider::-webkit-slider-thumb {
   appearance: none;
-  width: 4px;
+  width: 2px;
   height: 100%;
   border: 0;
-  border-radius: 2px;
-  background: var(--focus);
+  border-radius: 1px;
+  background: var(--ink);
 }
 
 .strip-slider::-moz-range-track {
@@ -185,11 +185,11 @@
 }
 
 .strip-slider::-moz-range-thumb {
-  width: 4px;
+  width: 2px;
   height: 100%;
   border: 0;
-  border-radius: 2px;
-  background: var(--focus);
+  border-radius: 1px;
+  background: var(--ink);
 }
 
 /* Fades in over the whole phone screen, and slides in as a side panel on wider ones. */

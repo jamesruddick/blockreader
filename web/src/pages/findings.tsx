@@ -81,11 +81,20 @@ export function FindingsPage({ view }: { view: View }) {
       {filters.q && view !== 'discoveries' && previews !== 'all' && (
         <p className="mb-4 max-w-prose text-sm text-faint">Some text previews were removed to save space, so this search may miss results.</p>
       )}
-      <p className="mb-2 text-sm text-faint tabular-nums" aria-live="off">
-        {total === null
-          ? '\u00a0'
-          : `${count(total)} ${levels.length === 4 ? 'findings' : 'findings at this level'} in the whole chain${scanning ? ' so far' : ''}`}
-      </p>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+        <p className="text-sm text-faint tabular-nums" aria-live="off">
+          {total === null
+            ? '\u00a0'
+            : `${count(total)} ${levels.length === 4 ? 'findings' : 'findings at this level'} in the whole chain${scanning ? ' so far' : ''}`}
+        </p>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          Order
+          <select className="field w-auto font-normal" value={params.get('order') ?? ''} onChange={e => change({ order: e.target.value })}>
+            <option value="">Oldest First</option>
+            <option value="newest">Newest First</option>
+          </select>
+        </label>
+      </div>
       {waiting && (
         <Button
           look="primary"

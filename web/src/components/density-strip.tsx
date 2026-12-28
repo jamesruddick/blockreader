@@ -9,24 +9,25 @@ import { count, plural } from '@/lib/format';
 const BARS = 120;
 const HEIGHT = 40;
 
-const Bars = memo(function Bars({ bins, from, to }: { bins: Bin[]; from: number | null; to: number | null }) {
+const Bars = memo(function Bars({ bins, from, to, at }: { bins: Bin[]; from: number | null; to: number | null; at: number }) {
   const most = Math.max(1, ...bins.map(b => b.count));
   // A square root keeps small groups visible next to very large ones.
   const gap = Math.min(0.1, bins.length / 1000);
-  const path = bins
-    .map(({ count: n }, i) => {
-      if (n === 0) return '';
-      const tall = Math.max(3, Math.sqrt(n / most) * HEIGHT);
-      return `M${i + gap} ${HEIGHT}v-${tall.toFixed(1)}h${1 - 2 * gap}V${HEIGHT}Z`;
-    })
-    .join('');
+  const bar = (i: number) => {
+    const n = bins[i]?.count ?? 0;
+    if (n === 0) return '';
+    const tall = Math.max(3, Math.sqrt(n / most) * HEIGHT);
+    return `M${i + gap} ${HEIGHT}v-${tall.toFixed(1)}h${1 - 2 * gap}V${HEIGHT}Z`;
+  };
+  const path = bins.map((_, i) => (i === at ? '' : bar(i))).join('');
   const inside = (b: Bin) => b.to >= (from ?? 0) && b.from <= (to ?? Number.POSITIVE_INFINITY);
   const first = bins.findIndex(inside);
   const length = bins.filter(inside).length;
   return (
     <svg viewBox={`0 0 ${bins.length} ${HEIGHT}`} preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden="true">
-      {(from !== null || to !== null) && first >= 0 && <rect x={first} width={length} height={HEIGHT} fill="var(--marker)" opacity="0.55" />}
-      <path d={path} fill="var(--ink)" />
+      {(from !== null || to !== null) && first >= 0 && <rect x={first} width={length} height={HEIGHT} fill="var(--marker)" opacity="0.25" />}
+      <path d={path} fill="var(--edge)" />
+      <path d={bar(at)} fill="var(--ink)" />
     </svg>
   );
 });
@@ -73,14 +74,14 @@ export function DensityStrip({ view, level, from, to, onJump }: Props) {
     };
   }, [bins]);
 
-  if (!data || bins.length < 2) return <div className="mb-6 h-[5.25rem]" />;
+  if (!data || bins.length < 2) return <div className="mb-6 h-[calc(4.375rem+1px)]" />;
   const index = Math.min(at ?? start, bins.length - 1);
   const bin = bins[index]!;
   const label = `Blocks ${count(bin.from)} to ${count(bin.to)}, ${plural(bin.count, 'finding')}`;
   return (
     <div className="mb-6">
       <div className="relative box-content h-11 border-b border-edge">
-        <Bars bins={bins} from={from} to={to} />
+        <Bars bins={bins} from={from} to={to} at={index} />
         <input
           ref={slider}
           type="range"
