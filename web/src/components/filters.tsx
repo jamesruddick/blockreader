@@ -3,6 +3,7 @@ import type { Level } from '@/api/types';
 import { KINDS, kindName, LEVELS, levelHint, levelName } from '@/lib/format';
 import { Button } from './button';
 import { Icon } from './icon';
+import { Select } from './select';
 
 interface Props {
   params: URLSearchParams;
@@ -22,6 +23,8 @@ function Label({ name, children, className = '' }: { name: string; children: Rea
 
 export const levelsOf = (params: URLSearchParams) => (params.get('level') ?? 'clear').split(',') as Level[];
 
+const KIND_CHOICES = [{ value: '', label: 'All Types' }, ...KINDS.map(kind => ({ value: kind, label: kindName[kind] }))];
+
 /** Filters that fold away on smaller screens. Level and text stay in view everywhere. */
 const FOLDED = ['kind', 'from', 'to'];
 
@@ -29,6 +32,7 @@ export function Filters({ params, onChange }: Props) {
   const levels = levelsOf(params);
   const [open, setOpen] = useState(false);
   const more = useId();
+  const kind = useId();
   const saved = { q: params.get('q') ?? '', from: params.get('from') ?? '', to: params.get('to') ?? '' };
   const [typed, setTyped] = useState(saved);
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the address, which other controls change too
@@ -78,16 +82,12 @@ export function Filters({ params, onChange }: Props) {
           </Button>
         </div>
         <div id={more} className={`${open ? 'grid' : 'hidden'} grid-cols-2 gap-4 sm:grid-cols-3 lg:contents`}>
-          <Label name="Type" className="max-sm:col-span-full">
-            <select className="field font-normal" value={params.get('kind') ?? ''} onChange={e => onChange({ kind: e.target.value })}>
-              <option value="">All Types</option>
-              {KINDS.map(kind => (
-                <option key={kind} value={kind}>
-                  {kindName[kind]}
-                </option>
-              ))}
-            </select>
-          </Label>
+          <div className="min-w-0 max-sm:col-span-full">
+            <span id={kind} className="mb-1 block text-sm font-medium">
+              Type
+            </span>
+            <Select labelledBy={kind} value={params.get('kind') ?? ''} choices={KIND_CHOICES} onChange={value => onChange({ kind: value })} />
+          </div>
           <Label name="From Block">
             <input className="field font-normal" type="number" min={0} max={4294967295} placeholder="First" value={typed.from} onChange={type('from')} />
           </Label>

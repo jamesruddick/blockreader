@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import { url } from '@/api/client';
 import { useStatus } from '@/api/status';
@@ -13,11 +13,16 @@ import { ItemList } from '@/components/item-list';
 import { PageTitle } from '@/components/page';
 import { PreviewNotice } from '@/components/picture';
 import { ScanProgress } from '@/components/scan-progress';
+import { Select } from '@/components/select';
 import { Empty } from '@/components/state';
 import { count, LEVELS, viewName } from '@/lib/format';
 
 const NAMES = ['q', 'level', 'kind', 'from', 'to', 'order'];
 const idOf = (f: Finding) => f.id;
+const ORDERS = [
+  { value: '', label: 'Oldest First' },
+  { value: 'newest', label: 'Newest First' },
+];
 
 const numberIn = (params: URLSearchParams, name: string) => {
   const value = params.get(name);
@@ -34,6 +39,7 @@ export function FindingsPage({ view }: { view: View }) {
   const scanning = useStatus(s => s.stage !== 'up-to-date') ?? true;
   const previews = useStatus(s => s.previews);
   const newest = params.get('order') === 'newest';
+  const order = useId();
 
   const change = useCallback(
     (changes: Record<string, string>) =>
@@ -87,13 +93,12 @@ export function FindingsPage({ view }: { view: View }) {
             ? '\u00a0'
             : `${count(total)} ${levels.length === 4 ? 'findings' : 'findings at this level'} in the whole chain${scanning ? ' so far' : ''}`}
         </p>
-        <label className="flex items-center gap-2 text-sm font-medium">
-          Order
-          <select className="field w-auto font-normal" value={params.get('order') ?? ''} onChange={e => change({ order: e.target.value })}>
-            <option value="">Oldest First</option>
-            <option value="newest">Newest First</option>
-          </select>
-        </label>
+        <div className="flex items-center gap-2">
+          <span id={order} className="text-sm font-medium">
+            Order
+          </span>
+          <Select labelledBy={order} value={params.get('order') ?? ''} choices={ORDERS} onChange={value => change({ order: value })} />
+        </div>
       </div>
       {waiting && (
         <Button

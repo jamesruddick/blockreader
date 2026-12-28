@@ -105,6 +105,17 @@
     caret-color: var(--focus);
   }
 
+  /* Block numbers are typed, and the browser's small arrows look like a dropdown. */
+  input[type="number"] {
+    appearance: textfield;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
   ::placeholder {
     color: var(--faint);
     opacity: 1;

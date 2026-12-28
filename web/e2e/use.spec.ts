@@ -21,11 +21,30 @@ test('filters narrow the list, stay in the address, and can be cleared', async (
   await expect(page.getByRole('searchbox')).toHaveValue('harbor');
   await page.getByRole('button', { name: 'Clear', exact: true }).last().click();
   await expect(page.getByText('The Times 03/Jan/2009')).toBeVisible();
-  await page.getByLabel('Type').selectOption('image');
+  await page.getByRole('combobox', { name: 'Type' }).click();
+  await page.getByRole('option', { name: 'Image' }).click();
+  await expect(page).toHaveURL(/kind=image/);
   await expect(rows(page).first()).toContainText('Image');
   await page.getByRole('button', { name: 'Possible' }).click();
   await expect(page).toHaveURL(/level=clear%2Cpossible/);
   await expect(rows(page).filter({ hasText: 'Possible' }).first()).toBeVisible();
+});
+
+test('dropdowns work by keyboard', async ({ page }) => {
+  await page.goto('/');
+  const order = page.getByRole('combobox', { name: 'Order' });
+  await order.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(order).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(order).toHaveAttribute('aria-expanded', 'false');
+  await expect(page).not.toHaveURL(/order=/);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/order=newest/);
+  await expect(order).toHaveText('Newest First');
+  await expect(order).toBeFocused();
 });
 
 test('the strip jumps by pointer and by keyboard', async ({ page }) => {
