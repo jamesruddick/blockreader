@@ -192,6 +192,53 @@
   background: var(--focus);
 }
 
+/* Fades in over the whole phone screen, and slides in as a side panel on wider ones. */
+.menu {
+  --menu-shift: 0 -0.5rem;
+  opacity: 0;
+  translate: var(--menu-shift);
+  transition:
+    opacity 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    translate 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+
+.menu::backdrop {
+  opacity: 0;
+  transition:
+    opacity 200ms,
+    overlay 200ms allow-discrete,
+    display 200ms allow-discrete;
+}
+
+.menu[open],
+.menu[open]::backdrop {
+  opacity: 1;
+  translate: 0;
+}
+
+@starting-style {
+  .menu[open] {
+    opacity: 0;
+    translate: var(--menu-shift);
+  }
+
+  .menu[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (width >= 40rem) {
+  .menu {
+    --menu-shift: 2rem 0;
+  }
+}
+
+html:has(.menu[open]) {
+  overflow: hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,

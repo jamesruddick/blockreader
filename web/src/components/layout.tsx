@@ -54,11 +54,25 @@ function NewCount({ count }: { count: number }) {
   );
 }
 
-function Navigation({ news, onLeave }: { news: number; onLeave?: () => void }) {
+const SIDEBAR = {
+  groups: 'gap-5',
+  group: '',
+  link: 'min-h-11 gap-3 rounded-md text-sm font-medium hover:bg-shade-strong aria-[current=page]:bg-ink aria-[current=page]:text-paper',
+  icon: '',
+};
+
+const MENU: typeof SIDEBAR = {
+  groups: '',
+  group: 'border-line not-first:mt-2 not-first:border-t not-first:pt-2',
+  link: 'group min-h-12 gap-2.5 rounded-lg text-lg font-medium transition-colors duration-150 hover:bg-shade active:bg-shade-strong aria-[current=page]:bg-shade aria-[current=page]:font-bold',
+  icon: 'mx-1 text-faint group-aria-[current=page]:text-ink',
+};
+
+function Navigation({ news, look = SIDEBAR, onLeave }: { news: number; look?: typeof SIDEBAR; onLeave?: () => void }) {
   return (
-    <nav aria-label="Main" className="flex flex-col gap-5">
+    <nav aria-label="Main" className={`flex flex-col ${look.groups}`}>
       {GROUPS.map(group => (
-        <ul key={group[0]![0]} className="flex flex-col gap-0.5">
+        <ul key={group[0]![0]} className={`flex flex-col gap-0.5 ${look.group}`}>
           {group.map(([to, name, icon]) => (
             <li key={to}>
               <NavLink
@@ -68,8 +82,8 @@ function Navigation({ news, onLeave }: { news: number; onLeave?: () => void }) {
                   cache.clear();
                   onLeave?.();
                 }}
-                className="flex min-h-11 items-center gap-3 rounded-md px-3 text-sm font-medium no-underline hover:bg-shade-strong aria-[current=page]:bg-ink aria-[current=page]:text-paper">
-                <Icon name={icon} />
+                className={`flex items-center px-3 no-underline ${look.link}`}>
+                <Icon name={icon} className={`size-5 ${look.icon}`} />
                 <span className="flex-1">{name}</span>
                 {to === '/new' && <NewCount count={news} />}
               </NavLink>
@@ -81,14 +95,22 @@ function Navigation({ news, onLeave }: { news: number; onLeave?: () => void }) {
   );
 }
 
-function Brand() {
+function Brand({ onClick, className = '' }: { onClick?: () => void; className?: string }) {
   return (
-    <NavLink to="/" end className="inline-flex min-h-11 items-center gap-2.5 text-lg font-bold tracking-tight no-underline" aria-label="BlockReader Home">
+    <NavLink
+      to="/"
+      end
+      onClick={onClick}
+      className={`inline-flex min-h-11 items-center gap-2.5 text-lg font-bold tracking-tight no-underline ${className}`}
+      aria-label="BlockReader Home">
       <img src="/favicon.svg" alt="" className="size-7" />
       BlockReader
     </NavLink>
   );
 }
+
+/** The page and its menu share this, so the brand and button stay in place when the menu opens. */
+const BAR = 'sticky top-0 flex items-center justify-between border-b border-line bg-paper py-1.5 pr-1 pl-4';
 
 function MobileMenu({ news }: { news: number }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -105,15 +127,18 @@ function MobileMenu({ news }: { news: number }) {
         ref={dialog}
         aria-label="Menu"
         onClick={e => e.target === e.currentTarget && close()}
-        className="m-0 ml-auto h-dvh max-h-none w-72 max-w-[85vw] bg-shade text-ink">
-        <div className="min-h-full p-3">
-          <div className="mb-2 flex justify-end">
+        className="menu m-0 ml-auto h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-paper text-ink sm:w-96 sm:border-l sm:border-line">
+        <div className="min-h-full">
+          <div className={`${BAR} z-10`}>
+            <Brand onClick={close} className="sm:invisible" />
             <Button look="quiet" onClick={close}>
               <Icon name="close" />
               <span className="sr-only">Close Menu</span>
             </Button>
           </div>
-          <Navigation news={news} onLeave={close} />
+          <div className="px-1 py-3 sm:px-3">
+            <Navigation news={news} look={MENU} onLeave={close} />
+          </div>
         </div>
       </dialog>
     </>
@@ -145,7 +170,7 @@ export function Layout() {
       <a href="#main" className={`${buttonClass('primary')} fixed top-2 left-2 z-40 not-focus:sr-only`}>
         Skip to Content
       </a>
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-paper py-1.5 pr-1 pl-4 lg:hidden">
+      <header className={`${BAR} z-20 lg:hidden`}>
         <Brand />
         <div className="flex">
           <NavLink to="/search" className={buttonClass('quiet')}>

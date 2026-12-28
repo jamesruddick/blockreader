@@ -1,10 +1,11 @@
 import type { ButtonHTMLAttributes } from 'react';
 
-type Look = 'primary' | 'plain' | 'quiet';
+type Look = 'primary' | 'plain' | 'quiet' | 'choice';
 
 const LOOKS: Record<Look, string> = {
   primary: 'bg-ink text-paper border-ink hover:opacity-85',
   plain: 'border-edge bg-paper hover:bg-shade active:bg-shade-strong aria-pressed:bg-ink aria-pressed:text-paper aria-pressed:border-ink',
+  choice: 'border-transparent text-faint hover:text-ink aria-pressed:bg-ink aria-pressed:text-paper',
   quiet: 'border-transparent hover:bg-shade active:bg-shade-strong',
 };
 

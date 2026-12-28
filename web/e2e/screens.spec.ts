@@ -88,3 +88,21 @@ test('the first visit explains previews without shifting or errors', async ({ pa
   await expect(page.getByText('Images stay blurred until you tap them')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`the menu fits and is accessible in the ${colorScheme} theme`, async ({ page, viewport }) => {
+    test.skip(viewport!.width >= 1024, 'Wide screens show the sidebar');
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await answerPreviews(page);
+    await page.goto('/notes');
+    await page.getByRole('button', { name: 'Menu' }).click();
+    const menu = page.getByRole('dialog', { name: 'Menu' });
+    await expect(menu).toHaveCSS('opacity', '1');
+    await expect(menu.getByRole('link', { name: 'Notes' })).toHaveAttribute('aria-current', 'page');
+    expect(await menu.evaluate(m => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(0);
+    const { violations } = await new AxeBuilder({ page }).withTags(RULES).analyze();
+    expect(violations.map(v => v.id)).toEqual([]);
+    await menu.getByRole('button', { name: 'Close Menu' }).click();
+    await expect(menu).toHaveCount(0);
+  });
+}

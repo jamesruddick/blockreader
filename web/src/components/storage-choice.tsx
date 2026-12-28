@@ -28,14 +28,14 @@ export function StorageChoice({ canStop }: { canStop: boolean }) {
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       {error && <ErrorNote message={error} />}
       <form onSubmit={raise} className="flex flex-wrap items-end gap-2">
-        <label htmlFor={field} className="text-sm font-medium">
+        <label htmlFor={field} className="flex flex-col gap-1 text-sm font-medium">
           New Limit in GB
           <input
             id={field}
-            className="field mt-1 max-w-40 font-normal"
+            className="field max-w-40 font-normal"
             type="number"
             required
             min={Math.floor(current) + 1}
@@ -51,8 +51,8 @@ export function StorageChoice({ canStop }: { canStop: boolean }) {
         <span className="basis-full text-sm text-faint">The limit is {size(limit)} now.</span>
       </form>
       {previews !== 'none' && (
-        <div className="flex flex-col gap-2">
-          <p className="max-w-prose text-sm">
+        <div className="flex flex-col gap-3">
+          <p className="max-w-prose text-sm text-faint">
             You can also free space by removing text previews. That text can no longer be searched for, but it can still be read from the block files.
           </p>
           <div className="flex flex-wrap gap-2">

@@ -1,10 +1,13 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { send } from '@/api/client';
 import { refreshStatus, useStatus } from '@/api/status';
 import type { Status } from '@/api/types';
 import { Button } from '@/components/button';
+import { Disclosure } from '@/components/disclosure';
 import { ExportLinks } from '@/components/export-links';
-import { Facts, PageTitle, Section } from '@/components/page';
+import { Icon } from '@/components/icon';
+import { PageTitle } from '@/components/page';
 import { ErrorNote, Loading } from '@/components/state';
 import { StorageChoice } from '@/components/storage-choice';
 import { say } from '@/components/toast';
@@ -23,34 +26,63 @@ const STAGES: Record<Status['stage'], string> = {
   failed: 'Failed',
 };
 
+/** One topic: what it is on the left, and what to do about it on the right. */
+function Topic({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="grid gap-x-12 gap-y-5 border-t border-line py-8 xl:grid-cols-[17rem_minmax(0,1fr)]">
+      <div>
+        <h2 className="text-lg">{title}</h2>
+        {intro && <p className="mt-1.5 max-w-prose text-sm text-faint">{intro}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+function Rows({ items }: { items: [string, string][] }) {
+  return (
+    <dl className="grid gap-x-12 text-sm md:grid-cols-2">
+      {items.map(([name, value]) => (
+        <div key={name} className="flex items-baseline justify-between gap-4 border-b border-line py-2.5">
+          <dt className="text-faint">{name}</dt>
+          <dd className="min-w-0 text-right font-medium tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const PREVIEWS = [
+  ['on', 'Blurred Previews'],
+  ['off', 'No Previews'],
+] as const;
+
 function Previews() {
   const choice = usePreviewChoice();
   return (
-    <Section title="Image Previews">
-      <p className="max-w-prose">
-        Images are always blurred until you tap them. A blurred image can still be recognizable, so previews can be turned off for this browser.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button aria-pressed={choice === 'on'} onClick={() => choosePreviews('on')}>
-          Blurred Previews
-        </Button>
-        <Button aria-pressed={choice === 'off'} onClick={() => choosePreviews('off')}>
-          No Previews
-        </Button>
+    <Topic
+      title="Image Previews"
+      intro="Images are always blurred until you tap them. A blurred image can still be recognizable, so previews can be turned off for this browser.">
+      <div className="flex max-w-sm gap-1 rounded-lg bg-shade p-1">
+        {PREVIEWS.map(([value, name]) => (
+          <Button key={value} look="choice" className="flex-auto" aria-pressed={choice === value} onClick={() => choosePreviews(value)}>
+            {name}
+          </Button>
+        ))}
       </div>
-    </Section>
+    </Topic>
   );
 }
 
 function Storage({ status }: { status: Status }) {
   const s = status.storage;
   return (
-    <Section title="Storage">
-      <p className="mb-1.5 text-sm tabular-nums">
-        {size(s.total)} of {size(s.limit)} in use{s.warning && ', which is more than 80%'}
+    <Topic title="Storage">
+      <p className="mb-2.5 text-sm text-faint tabular-nums">
+        <span className="text-xl font-semibold text-ink">{size(s.total)}</span> of {size(s.limit)} in use{s.warning && ', which is more than 80%'}
       </p>
-      <progress className="scan mb-5 max-w-2xl" value={s.total} max={s.limit} aria-label="Storage in Use" />
-      <Facts
+      <progress className="scan mb-3" value={s.total} max={s.limit} aria-label="Storage in Use" />
+      <Rows
         items={[
           ['Index', size(s.index)],
           ['Text Previews', `${size(s.previews)}${status.previews === 'all' ? '' : status.previews === 'main' ? ', without routine tokens' : ', turned off'}`],
@@ -63,11 +95,11 @@ function Storage({ status }: { status: Status }) {
         ]}
       />
       {status.stage !== 'limit-reached' && (
-        <div className="mt-6">
+        <div className="mt-7">
           <StorageChoice canStop={status.stage === 'scanning'} />
         </div>
       )}
-    </Section>
+    </Topic>
   );
 }
 
@@ -80,8 +112,8 @@ function Scan({ status }: { status: Status }) {
       await refreshStatus();
     });
   return (
-    <Section title="Scan">
-      <Facts
+    <Topic title="Scan">
+      <Rows
         items={[
           ['State', STAGES[status.stage]],
           ['Scanned To', status.height === null ? 'Not started' : `Block ${count(status.height)}`],
@@ -90,30 +122,27 @@ function Scan({ status }: { status: Status }) {
         ]}
       />
       {status.damaged.length > 0 && (
-        <div className="mt-5">
-          <h3 className="font-semibold">Blocks That Could Not Be Read</h3>
-          <ul className="mt-1 text-sm">
-            {status.damaged.map(d => (
-              <li key={d.height}>
-                Block {count(d.height)}: {d.reason}
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Disclosure title={<span className="text-sm font-medium">Blocks That Could Not Be Read</span>}>
+          {() => (
+            <ul className="flex flex-col gap-1.5 text-sm text-faint">
+              {status.damaged.map(d => (
+                <li key={d.height}>{d.reason}</li>
+              ))}
+            </ul>
+          )}
+        </Disclosure>
       )}
-      <div className="mt-5 max-w-prose">
-        <p>
-          {status.rescanOffered
-            ? 'The rules for finding messages have improved since these blocks were scanned. Scan again to use them everywhere.'
-            : 'You can build the index again from the block files if something looks wrong.'}{' '}
-          Notes, bookmarks, and corrections are kept. On a full chain this takes many hours.
-        </p>
-        {error && <ErrorNote message={error} />}
-        <Button className="mt-3" look={status.rescanOffered ? 'primary' : 'plain'} disabled={busy} onClick={rescan}>
-          Scan Everything Again
-        </Button>
-      </div>
-    </Section>
+      <p className="mt-6 max-w-prose text-sm text-faint">
+        {status.rescanOffered
+          ? 'The rules for finding messages have improved since these blocks were scanned. Scan again to use them everywhere.'
+          : 'You can build the index again from the block files if something looks wrong.'}{' '}
+        Notes, bookmarks, and corrections are kept. On a full chain this takes many hours.
+      </p>
+      {error && <ErrorNote message={error} />}
+      <Button className="mt-3" look={status.rescanOffered ? 'primary' : 'plain'} disabled={busy} onClick={rescan}>
+        Scan Everything Again
+      </Button>
+    </Topic>
   );
 }
 
@@ -122,12 +151,15 @@ export function SettingsPage() {
   return (
     <>
       <PageTitle title="Settings" />
-      <section className="rounded-md bg-shade px-4 py-4">
-        <h2 className="text-lg">Open to Your Whole Network</h2>
-        <p className="mt-1 max-w-prose">
-          There is no password. Anyone on your Wi-Fi, including guests, can see everything here and change notes and settings. Never forward this port to the
-          internet.
-        </p>
+      <section className="mb-8 flex gap-3 rounded-lg bg-shade p-4">
+        <Icon name="warning" className="mt-0.5 size-5" />
+        <div>
+          <h2>Open to Your Whole Network</h2>
+          <p className="mt-0.5 max-w-prose text-sm text-faint">
+            There is no password. Anyone on your Wi-Fi, including guests, can see everything here and change notes and settings. Never forward this port to the
+            internet.
+          </p>
+        </div>
       </section>
       <Previews />
       {status ? (
@@ -138,12 +170,15 @@ export function SettingsPage() {
       ) : (
         <Loading />
       )}
-      <Section title="Export">
-        <p className="mb-2 max-w-prose">
-          Save all bookmarks and notes here. To export findings, use the links above any list. See <Link to="/history">History</Link> to undo changes.
-        </p>
+      <Topic
+        title="Export"
+        intro={
+          <>
+            Save all bookmarks and notes here. To export findings, use the links above any list. See <Link to="/history">History</Link> to undo changes.
+          </>
+        }>
         <ExportLinks label="Bookmarks and Notes" query={{ what: 'notes' }} />
-      </Section>
+      </Topic>
     </>
   );
 }
