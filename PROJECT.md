@@ -138,7 +138,7 @@ Evidence to score:
 - File signatures: PNG, JPEG, GIF, WebP, PDF, ZIP, Gzip, 7-Zip
 - Whether the file validates, such as PNG checksums and end markers
 - "Public keys" that are not valid points on the curve, so cannot be real keys
-- Private keys as 64 hex digits or as WIF, whose checksum proves them, and BIP39 mnemonic phrases of 12, 15, 18, 21 or 24 words in any of the published BIP39 languages, with or without a passphrase after them. A phrase whose checksum matches is Clear; one that does not is only Possible, since prose can hold a run of common words.
+- Private keys as 64 hex digits or as WIF, whose checksum proves them, and BIP39 mnemonic phrases of 12, 15, 18, 21 or 24 words in any of the published BIP39 languages, with or without a passphrase after them. Only a phrase whose checksum matches is marked, and it is Clear, since prose can hold a run of common words. A WIF key is Clear, as its checksum proves it. A hex key has no checksum and could as well be a transaction ID, so it is only Possible and never hides the message around it.
 - The same text appearing in 25 or more blocks, which moves it to Repeated. Keep running counts, and move earlier copies too.
 
 Every finding records **why** it was flagged, and the page shows that reason.

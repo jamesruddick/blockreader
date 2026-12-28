@@ -153,7 +153,7 @@ impl Reason {
             Self::Code => "A code or number rather than words".into(),
             Self::PrivateKey if count == 1 => "A private key in WIF format".into(),
             Self::PrivateKey => "64 hex digits, which could be a private key or a transaction ID".into(),
-            Self::Mnemonic => format!("A mnemonic phrase of {count} words"),
+            Self::Mnemonic => format!("A mnemonic phrase of {count} words whose checksum matches"),
         }
     }
 }

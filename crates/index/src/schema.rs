@@ -2,6 +2,12 @@
 pub const INDEX_VERSION: i64 = 1;
 pub const PREVIEWS_VERSION: i64 = 1;
 
+/// Indexes added since the first release. An existing index gets them without being rebuilt.
+pub const INDEX_ADDED: &str = "
+CREATE INDEX IF NOT EXISTS blocks_unread ON blocks (height) WHERE error IS NOT NULL;
+CREATE INDEX IF NOT EXISTS blocks_version ON blocks (version);
+";
+
 pub const INDEX: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value) WITHOUT ROWID;
 

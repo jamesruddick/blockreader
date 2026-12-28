@@ -17,7 +17,7 @@ pub use joins::{Join, JoinDraft, Method, OpenJoin, Piece, Session, Status};
 pub use query::{DensitySection, Filter, Page, Row};
 pub use rusqlite::Error as SqlError;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use schema::{INDEX, INDEX_VERSION, PREVIEWS, PREVIEWS_VERSION};
+use schema::{INDEX, INDEX_ADDED, INDEX_VERSION, PREVIEWS, PREVIEWS_VERSION};
 pub use write::{BlockEntry, TxEntry};
 
 pub const SECTION: u32 = 1000;
@@ -92,6 +92,12 @@ fn open_writer(path: &Path, version: i64, tables: &str) -> rusqlite::Result<Conn
     Ok(conn)
 }
 
+fn open_index(dir: &Path) -> rusqlite::Result<Connection> {
+    let index = open_writer(&dir.join(INDEX_FILE), INDEX_VERSION, INDEX)?;
+    index.execute_batch(INDEX_ADDED)?;
+    Ok(index)
+}
+
 fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     conn.busy_timeout(Duration::from_secs(30))?;
@@ -108,7 +114,7 @@ fn used_bytes(conn: &Connection) -> rusqlite::Result<u64> {
 impl Db {
     /// Opens or creates the index. Previews are left out when `previews` is false.
     pub fn open(dir: &Path, previews: bool) -> rusqlite::Result<Self> {
-        let index = open_writer(&dir.join(INDEX_FILE), INDEX_VERSION, INDEX)?;
+        let index = open_index(dir)?;
         let previews = match previews {
             true => Some(open_writer(&dir.join(PREVIEWS_FILE), PREVIEWS_VERSION, PREVIEWS)?),
             false => {
@@ -194,7 +200,7 @@ impl Db {
     /// Whether any block was scanned with rules other than `version`.
     pub fn has_other_version(&self, version: u32) -> rusqlite::Result<bool> {
         self.read(|h| {
-            let sql = "SELECT EXISTS (SELECT 1 FROM blocks WHERE version <> ?)";
+            let sql = "SELECT EXISTS (SELECT 1 FROM blocks WHERE version < ?1) OR EXISTS (SELECT 1 FROM blocks WHERE version > ?1)";
             h.index.query_row(sql, [version], |r| r.get(0))
         })
     }
@@ -227,7 +233,7 @@ impl Db {
         writer.index = Connection::open_in_memory()?;
         remove_database(&self.dir.join(INDEX_FILE))?;
         remove_database(&self.dir.join(PREVIEWS_FILE))?;
-        writer.index = open_writer(&self.dir.join(INDEX_FILE), INDEX_VERSION, INDEX)?;
+        writer.index = open_index(&self.dir)?;
         if previews {
             writer.previews = Some(open_writer(&self.dir.join(PREVIEWS_FILE), PREVIEWS_VERSION, PREVIEWS)?);
         }

@@ -532,15 +532,17 @@ impl Scanner<'_> {
             }
             let bytes = &stream.data[run.start..run.start + run.len];
             let text = String::from_utf8_lossy(bytes);
-            // A private key or a mnemonic phrase is what it is, wherever it sits in the run.
+            // A private key or a mnemonic phrase is what it is, wherever it sits in the run. One
+            // that cannot be proven, such as a hex key, does not hide the message around it.
             let hits = keys::recognize(&text);
-            if !hits.is_empty() {
-                for hit in hits {
-                    let data = &stream.data[run.start + hit.from..run.start + hit.to];
-                    let verdict = Verdict { level: hit.level, reason: hit.reason, count: hit.count };
-                    self.add(text_finding(source, run.start + hit.from, data, hit.kind, verdict), stream);
-                    added += 1;
-                }
+            let proven = hits.iter().any(|hit| hit.level == Level::Clear);
+            for hit in hits {
+                let data = &stream.data[run.start + hit.from..run.start + hit.to];
+                let verdict = Verdict { level: hit.level, reason: hit.reason, count: hit.count };
+                self.add(text_finding(source, run.start + hit.from, data, hit.kind, verdict), stream);
+                added += 1;
+            }
+            if proven {
                 if !coinbase {
                     self.note_list(bytes);
                 }

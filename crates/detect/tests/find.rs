@@ -113,11 +113,15 @@ fn wif(secret: [u8; 32], compressed: bool) -> String {
 #[test]
 fn private_keys_in_hex_and_wif() {
     let hex = "e9873d79c6d87dc0fb6a5778633389f4453213303da61f20bd67fc233aa33262";
+    // Hex digits have no checksum, and could as well be a transaction ID.
     for text in [hex.to_owned(), format!("0x{hex}")] {
         let found = only(&with_change(vec![op_return(text.as_bytes())]));
-        assert_eq!((found.level, found.kind, found.reason), (Level::Clear, Kind::Key, Reason::PrivateKey));
+        assert_eq!((found.level, found.kind, found.reason), (Level::Possible, Kind::Key, Reason::PrivateKey));
         assert_eq!(found.preview, text);
     }
+    let message = format!("Hello to whoever finds this in the far future, the transaction {hex} was our first");
+    let found = only(&with_change(vec![op_return(message.as_bytes())]));
+    assert_eq!((found.level, found.kind, found.preview.as_str()), (Level::Clear, Kind::Text, message.as_str()));
     for secret in [[0xE9; 32], [7; 32]] {
         for compressed in [true, false] {
             let text = wif(secret, compressed);
@@ -156,9 +160,9 @@ fn mnemonic_phrases() {
     assert_eq!(found.kind, Kind::Mnemonic);
     assert!(found.preview.ends_with("my horse and me"), "{}", found.preview);
 
-    // A wrong checksum needs a human look.
-    let found = only(&with_change(vec![op_return(phrase.replace(" about", " ability").as_bytes())]));
-    assert_eq!((found.level, found.kind), (Level::Possible, Kind::Mnemonic));
+    // A wrong checksum is not a phrase, so the words are judged as any other text.
+    let scan = scan_tx(&with_change(vec![op_return(phrase.replace(" about", " ability").as_bytes())]));
+    assert!(scan.findings.iter().all(|f| f.kind != Kind::Mnemonic), "{scan:?}");
 
     // An inscription of a phrase is labelled the same way.
     let found = only(&inscription(some_txid(2), "text/plain", phrase.as_bytes()));

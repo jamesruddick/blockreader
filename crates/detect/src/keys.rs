@@ -53,7 +53,8 @@ static LISTS: LazyLock<Vec<List>> = LazyLock::new(|| {
 /// The word counts a BIP39 phrase can have.
 const PHRASES: [usize; 5] = [12, 15, 18, 21, 24];
 
-/// A private key as 64 hex digits, with or without an `0x` prefix.
+/// A private key as 64 hex digits, with or without an `0x` prefix. Almost any 64 hex digits are
+/// a valid key, including every transaction ID, so this is never more than possible.
 fn hex_key(text: &str) -> Option<Hit> {
     let core = text.strip_prefix("0x").unwrap_or(text);
     if core.len() != 64 || !core.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -64,7 +65,7 @@ fn hex_key(text: &str) -> Option<Hit> {
         key[i] = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
     }
     bitcoin::secp256k1::SecretKey::from_slice(&key).ok()?;
-    Some(Hit { kind: Kind::Key, level: Level::Clear, reason: Reason::PrivateKey, count: 0, from: 0, to: text.len() })
+    Some(Hit { kind: Kind::Key, level: Level::Possible, reason: Reason::PrivateKey, count: 0, from: 0, to: text.len() })
 }
 
 /// A private key as WIF, compressed or not, on either network. The checksum proves it.
@@ -165,7 +166,7 @@ fn passphrase(words: &[(usize, usize)], text: &str, from: usize) -> usize {
     tail.len()
 }
 
-/// A mnemonic phrase, with or without a passphrase after it.
+/// A mnemonic phrase whose checksum matches, with or without a passphrase after it.
 fn mnemonic(text: &str) -> Option<Hit> {
     let words = words(text);
     // How many list words follow each word, counted once so long runs stay quick to search.
@@ -174,28 +175,27 @@ fn mnemonic(text: &str) -> Option<Hit> {
         runs[i] = if is_bip39(&text[words[i].0..words[i].1]) { runs[i + 1] + 1 } else { 0 };
     }
     for start in 0..words.len() {
-        let run = runs[start];
         // The longest phrase first, so extra words become a passphrase rather than breaking the match.
-        let Some(&len) = PHRASES.iter().rev().find(|&&n| n <= run) else { continue };
-        let phrase: Vec<String> = words[start..start + len].iter().map(|&(s, e)| text[s..e].to_lowercase()).collect();
-        // Words mixed between two lists are not one phrase, so look further along the run.
-        let lists = lists_of(&phrase);
-        if lists.is_empty() {
-            continue;
+        for &len in PHRASES.iter().rev().filter(|&&n| n <= runs[start]) {
+            let phrase: Vec<String> =
+                words[start..start + len].iter().map(|&(s, e)| text[s..e].to_lowercase()).collect();
+            // The same word can sit at different places in different lists, and words mixed
+            // between two lists are not one phrase, so any single list that checks out will do.
+            if !lists_of(&phrase).iter().any(|list| checksum_ok(&phrase, list)) {
+                continue;
+            }
+            let tail = passphrase(&words, text, start + len);
+            let end = words[start + len + tail - 1].1;
+            let (from, count) = (words[start].0, len as u32);
+            return Some(Hit {
+                kind: Kind::Mnemonic,
+                level: Level::Clear,
+                reason: Reason::Mnemonic,
+                count,
+                from,
+                to: end,
+            });
         }
-        let tail = passphrase(&words, text, start + len);
-        let end = if tail > 0 { words[start + len + tail - 1].1 } else { words[start + len - 1].1 };
-        // The same word can sit at different places in different lists, so any list that
-        // checks out makes the phrase clear.
-        let level = if lists.iter().any(|list| checksum_ok(&phrase, list)) { Level::Clear } else { Level::Possible };
-        return Some(Hit {
-            kind: Kind::Mnemonic,
-            level,
-            reason: Reason::Mnemonic,
-            count: len as u32,
-            from: words[start].0,
-            to: end,
-        });
     }
     None
 }
@@ -232,7 +232,7 @@ mod tests {
             let hits = recognize(&text);
             assert_eq!(hits.len(), 1, "{text}");
             let hit = hits[0];
-            assert_eq!((hit.kind, hit.level, hit.count), (Kind::Key, Level::Clear, 0));
+            assert_eq!((hit.kind, hit.level, hit.count), (Kind::Key, Level::Possible, 0));
             assert_eq!(&text[hit.from..hit.to], text.trim());
         }
         // Zero is not a scalar, and a short or odd run is not a key.
@@ -293,9 +293,13 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(&with[hits[0].from..hits[0].to], with);
 
-        // A wrong checksum is only possible.
-        let wrong = phrase.replace(" about", " ability");
-        assert_eq!(recognize(&wrong)[0].level, Level::Possible);
+        // A wrong checksum is not a phrase at all.
+        assert!(recognize(&phrase.replace(" about", " ability")).is_empty());
+
+        // List words after a phrase do not hide it, and become its passphrase.
+        let longer = format!("{phrase} zoo zoo zoo");
+        let hits = recognize(&longer);
+        assert_eq!((hits.len(), hits[0].count, hits[0].to), (1, 12, longer.len()), "{hits:?}");
 
         // Prose before a phrase is left out; a short word-like tail counts as a passphrase.
         let embedded = format!("note: {phrase} thanks");
@@ -355,13 +359,17 @@ mod tests {
 
     #[test]
     fn phrases_of_every_length() {
-        for (words, last) in [(12, "about"), (15, "address"), (18, "again"), (21, "admit"), (24, "art")] {
+        for (words, last) in [(12, "about"), (15, "address"), (18, "agent"), (21, "admit"), (24, "art")] {
             let mut phrase = vec!["abandon"; words - 1];
             phrase.push(last);
             let text = phrase.join(" ");
             let hits = recognize(&text);
             assert_eq!(hits.len(), 1, "{text}");
-            assert_eq!((hits[0].kind, hits[0].count), (Kind::Mnemonic, words as u32), "{text}");
+            assert_eq!(
+                (hits[0].kind, hits[0].level, hits[0].count),
+                (Kind::Mnemonic, Level::Clear, words as u32),
+                "{text}"
+            );
         }
     }
 }
