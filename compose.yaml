@@ -1,0 +1,14 @@
+services:
+  blockreader:
+    build: .
+    user: ${PUID:-65532}:${PGID:-65532}
+    ports:
+      - 8400:8400
+    volumes:
+      - ${BLOCKS_DIR:?Set BLOCKS_DIR to your blocks folder}:/blocks:ro
+      - reader-data:/data
+      - ./backups:/backups
+    restart: unless-stopped
+
+volumes:
+  reader-data:

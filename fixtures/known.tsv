@@ -1,0 +1,39 @@
+# Well-known messages and files that must always be found.
+# Columns, separated by tabs: block, transaction ID, source, start, length, description. Never copy the content itself here.
+# A block of "-" is not filled in yet. The goal is at least 50 entries.
+0	4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b	raw:in.0	8	69	Genesis block headline
+142353	2efffe046cd83c6e61b131cd20ceb44c37d495fd54a6533a87442e4bece832de	raw:in.0	14	63	Miner prayer
+142385	2e3317c8ee34627c67cab047e081677dfc2f49e9c21945690f8d17d3e7985b48	raw:in.0	14	40	Miner prayer
+142405	395501c8bcf735739ff222ec720e0c7a822ca8cc82d707de1cd4908a1cc592ba	raw:in.0	14	72	Miner prayer
+481824	8f907925d2ebe48765103e6845c06f1f2bb77c6adc1cc002865865eb5cfd5c1c	push:out.1	0	75	Greeting in the first SegWit block
+481824	b6e7c5365351ec7f8d29725afcdace8d76cf63a83bc9b58b9ff7cba61670b2be	push:out.1	0	72	Company greeting in the first SegWit block
+481824	f91d0a8a78462bc59398f2c5d7a84fcff491c26ba54c4833478b202796c8aafd	push:out.2	0	35	Company greeting in the first SegWit block
+629999	8f5834d39a634c1b4c6283b546e16e931cb34d28570c77860de1a86256c4344d	push:out.0	0	24	Company message before the 2020 halving
+629999	a2273e8e549a67fb4ec02f489a9580ffebeae92668840c00013ef7ef99e3006e	push:out.1	0	16	Greeting before the 2020 halving
+629999	aed3754889f65dff83504fd0a8b78e1b69fc22c5396c67df23b0e607bf4e0d67	raw:in.0	4	83	Newspaper headline in the last block before the 2020 halving
+629999	bbfdeab3e4a71e8a2967bb7820929ef883b689821cfb550f754fdb50f8d3d746	push:out.0	0	40	Personal message before the 2020 halving
+-	05e6c80d9d6469e7d1328e89b9d971b19972594701586bbcbd70070f2be799db	outs:hashes	8	51200	Checksummed data upload
+-	08654f9dc9d673b3527b48ad06ab1b199ad47b61fd54033af30c2ee975c588bd	outs:pushes	8	3658	Article text about leaked firmware source code
+-	0b4efe49ea1454020c4d51a163a93f726a20cd75ad50bb9ed0f4623c141a8008	outs:hashes=	0	1159	Encoded song lyrics with a header
+-	2a14783f74796ace53e0a6859a7012723d3d6cd9dacf72d4e90a3394484093df	outs:hashes	8	10240	Checksummed data upload
+-	3a1c1cc760bffad4041cbfde56fbb5e29ea58fda416e9f4c4615becd65576fe7	outs:hashes	8	3662	A poem written as a BASIC program
+-	4b72a223007eab8a951d43edc171befeabc7b5dca4213770c88e09ba5b936e17	outs:pushes	8	4395	Python tool for storing files in the chain
+-	5143cf232576ae53e8991ca389334563f14ea7a7c507a3e081fbef2538c84f6e	outs:hashes	8	61440	Checksummed data upload
+230009	54e48e5f5c656b26c3bca14a8c95aa583d07ebe84dde3b7dd4a78f4e4186e713	outs:pushes	8	184292	The Bitcoin whitepaper as a PDF
+-	59bd7b2cff5da929581fc9fef31a2fba14508f1477e366befb1eb42a8810a000	push:out.1	0	95	A joke script tag
+-	5c593b7b71063a01f4128c98e36fb407b00a87454e67b39ad5f8820ebc1b2ad5	outs:pushes	8	20000	First piece of a leaked archive
+-	623463a2a8a949e0590ffe6b2fd3e4e1028b2b99c747e82e899da4485eb0b6be	outs:hashes	8	61440	Checksummed data upload
+-	657aecafe66d729d2e2f6f325fcc4acb8501d8f02512d1f5042a36dd1bbd21d1	outs:pushes	8	25600	Checksummed data upload
+-	691dd277dc0e90a462a3d652a1171686de49cf19067cd33c7df0392833fb986a	outs:pushes	8	8732	Index of a leaked archive in 130 pieces
+-	6c53cd987119ef797d5adccd76241247988a0a5ef783572a9972e7371c5fb0cc	outs:pushes	8	1130	Python tool for reading files from the chain
+-	7379ab5047b143c0b6cfe5d8d79ad240b4b4f8cced55aa26f86d1d3d370c0d4c	outs:pushes	8	87282	Checksummed data upload
+-	77822fd6663c665104119cb7635352756dfc50da76a92d417ec1a12c518fad69	push:out.0	5	1443	An email with a signature
+-	8881a937a437ff6ce83be3a89d77ea88ee12315f37f7ef0dd3742c30eef92dba	outs:hashes=	0	426	Quotation that came with a photo
+-	9173744691ac25f3cd94f35d4fc0e0a2b9d1ab17b4fe562acc07660552f95518	outs:hashes	3398	184	ASCII pattern
+-	930a2114cdaa86e1fac46d15c74e81c09eee1d4150ff9d48e76cb0697d8e1d72	outs:hashes	20	1142	ASCII art tribute to Len Sassama
+-	aaf6773116f0d626b7e66d8191881704b5606ea72612b07905ce34f6c31f0887	outs:hashes	8	31533	Gzip archive
+-	b96af3b69b48a82c5eae3e44ebb6ef93f30d7764b1d5b40243e11b0d374ac1b7	outs:pushes	8	3900	Encyclopedia link and an illegal prime number
+-	cce82f3bde0537f82a55f3b8458cb50d632977f85c81dad3e1983a3348638f5c	outs:pushes	8	87282	Checksummed data upload
+-	ceb1a7fb57ef8b75ac59b56dd859d5cb3ab5c31168aa55eb3819cd5ddbd3d806	outs:hashes	0	46	Yenc header of the Bitcoin logo
+-	d29c9c0e8e4d2a9790922af73f0b8d51f0bd4bb19940d9cf910ead8fbe85bc9b	push:out.0	0	983	Lyrics of a well-known pop song
+-	d3c1cb2cdbf07c25e3c5f513de5ee36081a7c590e621f1f1eab62e8d4b50b635	outs:pushes	8	87282	Checksummed data upload

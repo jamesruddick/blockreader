@@ -1,0 +1,254 @@
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use bitcoin::block::Header;
+use bitcoin::consensus::deserialize;
+use bitcoin::constants::genesis_block;
+use bitcoin::hashes::Hash;
+use bitcoin::{Block, BlockHash, Network, Work};
+use rayon::prelude::*;
+
+use crate::files::{self, Location};
+use crate::{ChainError, XorKey};
+
+const NONE: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockRef {
+    pub height: u32,
+    pub hash: BlockHash,
+    pub location: Location,
+    pub time: u32,
+}
+
+struct Node {
+    hash: BlockHash,
+    parent: u32,
+    height: u32,
+    time: u32,
+    work: Work,
+    location: Location,
+}
+
+/// What a refresh found, for progress and messages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Refresh {
+    pub new_headers: usize,
+    /// Blocks whose parent is not in the files yet, so the node is still syncing.
+    pub unconnected: usize,
+}
+
+/// Every block found on disk, and the chain with the most work through them.
+pub struct Chain {
+    dir: PathBuf,
+    key: XorKey,
+    network: Network,
+    resume: BTreeMap<u32, u64>,
+    nodes: Vec<Node>,
+    by_hash: HashMap<BlockHash, u32>,
+    waiting: HashMap<BlockHash, Vec<(Header, Location)>>,
+    copies: HashMap<BlockHash, Vec<Location>>,
+    best: Vec<u32>,
+    bytes: Vec<u64>,
+}
+
+impl Chain {
+    pub fn open(dir: &Path, network: Network) -> Result<Self, ChainError> {
+        files::list(dir)?;
+        Ok(Self {
+            dir: dir.to_owned(),
+            key: XorKey::load(dir)?,
+            network,
+            resume: BTreeMap::new(),
+            nodes: Vec::new(),
+            by_hash: HashMap::new(),
+            waiting: HashMap::new(),
+            copies: HashMap::new(),
+            best: Vec::new(),
+            bytes: vec![0],
+        })
+    }
+
+    /// Reads headers that are new since the last call and picks the best chain again.
+    pub fn refresh(&mut self) -> Result<Refresh, ChainError> {
+        let files = files::list(&self.dir)?;
+        let scans: Vec<_> = files
+            .par_iter()
+            .map(|(&file, &len)| {
+                let from = self.resume.get(&file).copied().unwrap_or(0);
+                files::scan_headers(&self.dir, self.key, self.network, file, len, from).map(|scan| (file, scan))
+            })
+            .collect::<Result<_, _>>()?;
+
+        let mut new_headers = 0;
+        for (file, scan) in scans {
+            self.resume.insert(file, scan.resume);
+            new_headers += scan.found.len();
+            for found in scan.found {
+                self.add(found.header, found.location);
+            }
+        }
+        if self.nodes.is_empty() {
+            return Err(ChainError::NoGenesis);
+        }
+        if new_headers > 0 {
+            self.choose_best();
+        }
+        Ok(Refresh { new_headers, unconnected: self.waiting.values().map(Vec::len).sum() })
+    }
+
+    fn add(&mut self, header: Header, location: Location) {
+        let mut queue = vec![(header, location)];
+        while let Some((header, location)) = queue.pop() {
+            let hash = header.block_hash();
+            if self.by_hash.contains_key(&hash) {
+                self.copies.entry(hash).or_default().push(location);
+                continue;
+            }
+            let (parent, height, work) = if header.prev_blockhash == BlockHash::all_zeros() {
+                if hash != genesis_block(self.network).block_hash() {
+                    continue;
+                }
+                (NONE, 0, header.work())
+            } else if let Some(&parent) = self.by_hash.get(&header.prev_blockhash) {
+                let node = &self.nodes[parent as usize];
+                (parent, node.height + 1, node.work + header.work())
+            } else {
+                let siblings = self.waiting.entry(header.prev_blockhash).or_default();
+                if siblings.iter().any(|(h, _)| h.block_hash() == hash) {
+                    self.copies.entry(hash).or_default().push(location);
+                } else {
+                    siblings.push((header, location));
+                }
+                continue;
+            };
+            self.by_hash.insert(hash, self.nodes.len() as u32);
+            self.nodes.push(Node { hash, parent, height, time: header.time, work, location });
+            queue.extend(self.waiting.remove(&hash).unwrap_or_default());
+        }
+    }
+
+    fn choose_best(&mut self) {
+        let mut tip = 0;
+        for (i, node) in self.nodes.iter().enumerate() {
+            // On a tie, stay on the current chain and otherwise keep the first one seen.
+            let better = node.work > self.nodes[tip].work;
+            let tied = node.work == self.nodes[tip].work;
+            if better || (tied && self.best.last() == Some(&(i as u32))) {
+                tip = i;
+            }
+        }
+        let height = self.nodes[tip].height as usize;
+        let mut at = tip as u32;
+        let keep = self.best.len().min(height + 1);
+        self.best.resize(height + 1, NONE);
+        let mut changed_from = height + 1;
+        loop {
+            let h = self.nodes[at as usize].height as usize;
+            if h < keep && self.best[h] == at {
+                break;
+            }
+            self.best[h] = at;
+            changed_from = h;
+            at = self.nodes[at as usize].parent;
+            if at == NONE {
+                break;
+            }
+        }
+        self.bytes.truncate(changed_from + 1);
+        for h in changed_from..=height {
+            let size = self.nodes[self.best[h] as usize].location.size;
+            self.bytes.push(self.bytes[h] + u64::from(size));
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn key(&self) -> XorKey {
+        self.key
+    }
+
+    pub fn tip(&self) -> Option<u32> {
+        (self.best.len() as u32).checked_sub(1)
+    }
+
+    pub fn at(&self, height: u32) -> Option<BlockRef> {
+        let node = &self.nodes[*self.best.get(height as usize)? as usize];
+        Some(BlockRef { height, hash: node.hash, location: node.location, time: node.time })
+    }
+
+    /// The height of a block, if it is part of the best chain.
+    pub fn height_of(&self, hash: &BlockHash) -> Option<u32> {
+        let &i = self.by_hash.get(hash)?;
+        let height = self.nodes[i as usize].height;
+        (self.best.get(height as usize) == Some(&i)).then_some(height)
+    }
+
+    /// Total size of all blocks below `height`.
+    pub fn bytes_before(&self, height: u32) -> u64 {
+        self.bytes[(height as usize).min(self.bytes.len() - 1)]
+    }
+
+    pub fn copies(&self, hash: &BlockHash) -> Vec<Location> {
+        self.copies.get(hash).cloned().unwrap_or_default()
+    }
+
+    pub fn source(&self, height: u32) -> Option<BlockSource> {
+        let block = self.at(height)?;
+        let mut locations = vec![block.location];
+        locations.extend(self.copies(&block.hash));
+        Some(BlockSource {
+            block,
+            locations,
+            dir: self.dir.clone(),
+            key: self.key,
+            newest: self.tip().is_some_and(|tip| height + 2 > tip),
+        })
+    }
+}
+
+/// Everything needed to read one block without holding on to the chain.
+pub struct BlockSource {
+    pub block: BlockRef,
+    locations: Vec<Location>,
+    dir: PathBuf,
+    key: XorKey,
+    newest: bool,
+}
+
+impl BlockSource {
+    /// Reads and checks the block, trying other copies on disk if the first is damaged.
+    pub fn read(&self) -> Result<Block, ChainError> {
+        let mut last = None;
+        for location in &self.locations {
+            match self.read_from(location) {
+                Ok(block) => return Ok(block),
+                Err(e) => last = Some(e),
+            }
+        }
+        let error = last.unwrap_or(ChainError::NoGenesis);
+        match error {
+            ChainError::Damaged { height, .. } if self.newest => Err(ChainError::Incomplete { height }),
+            other => Err(other),
+        }
+    }
+
+    fn read_from(&self, location: &Location) -> Result<Block, ChainError> {
+        let height = self.block.height;
+        let damaged = |reason: &str| ChainError::Damaged { height, reason: reason.to_owned() };
+        let raw = files::read_at(&self.dir, self.key, location.file, location.offset, location.size as usize)?;
+        let block: Block = deserialize(&raw).map_err(|_| damaged("its transactions cannot be read"))?;
+        if block.block_hash() != self.block.hash {
+            return Err(damaged("its header does not match"));
+        }
+        if !block.check_merkle_root() {
+            return Err(damaged("its merkle root does not match"));
+        }
+        if !block.check_witness_commitment() {
+            return Err(damaged("its witness data does not match"));
+        }
+        Ok(block)
+    }
+}

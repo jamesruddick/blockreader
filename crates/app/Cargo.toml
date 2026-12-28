@@ -1,0 +1,29 @@
+[package]
+name = "blockreader"
+description = "Finds the messages, images and files hidden in the Bitcoin blockchain"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+bitcoin.workspace = true
+chain.workspace = true
+clap.workspace = true
+detect.workspace = true
+fs4.workspace = true
+index.workspace = true
+notes.workspace = true
+rayon.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+
+[dev-dependencies]
+chain = { workspace = true, features = ["testing"] }
+detect = { workspace = true, features = ["testing"] }
+image.workspace = true

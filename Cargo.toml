@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["James Ruddick"]
+publish = false
+
+[workspace.dependencies]
+chain = { path = "crates/chain" }
+detect = { path = "crates/detect" }
+index = { path = "crates/index" }
+notes = { path = "crates/notes" }
+
+axum = "0.8"
+bitcoin = { version = "0.32", default-features = false, features = ["std", "secp-recovery"] }
+brotli = "9"
+clap = { version = "4.6", features = ["derive", "env"] }
+flate2 = "1.2"
+fs4 = "1.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+rayon = "1.12"
+rusqlite = { version = "0.44", features = ["bundled", "backup", "fallible_uint"] }
+rust-embed = "8.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.55", features = ["rt-multi-thread", "net", "signal", "sync", "time", "macros"] }
+tokio-stream = { version = "0.1", default-features = false }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+[profile.dev.package."*"]
+opt-level = 2

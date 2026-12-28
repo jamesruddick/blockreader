@@ -1,0 +1,3 @@
+# Findings judged by a person: "real" for a message or file someone chose to store, "not" for routine or accidental data.
+# Columns, separated by tabs: block, transaction ID, source, start, length, label. Never copy the content itself here.
+# There are no labels yet. The goal is at least 1,000, with at least 95% of the items marked Clear being real.

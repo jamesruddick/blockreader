@@ -1,0 +1,12 @@
+.DS_Store
+.env
+/target
+/backups
+/blockreader-data
+node_modules
+/web/dist
+/web/playwright-report
+/web/test-results
+*.db
+*.db-shm
+*.db-wal

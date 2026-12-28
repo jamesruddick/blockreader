@@ -1,0 +1,263 @@
+//! Finds readable text in bytes and judges whether it says something.
+
+use bitcoin::hashes::{Hash, sha256};
+
+use crate::finding::{Level, Reason};
+use crate::words;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub start: usize,
+    pub len: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub level: Level,
+    pub reason: Reason,
+    pub count: u32,
+}
+
+/// The length of the readable character at the start of `data`, or 0.
+fn readable(data: &[u8]) -> usize {
+    let len = match data[0] {
+        0x20..=0x7E | b'\n' | b'\r' | b'\t' => return 1,
+        0xC2..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF4 => 4,
+        _ => return 0,
+    };
+    let ch = data.get(..len).and_then(|d| std::str::from_utf8(d).ok()).and_then(|s| s.chars().next());
+    match ch {
+        Some(c) if !c.is_control() && !is_private(c) => len,
+        _ => 0,
+    }
+}
+
+fn is_private(c: char) -> bool {
+    matches!(c as u32, 0xE000..=0xF8FF | 0xFFF0..=0xFFFF | 0xE0000..)
+}
+
+/// Readable stretches of at least `min` bytes.
+pub fn runs(data: &[u8], min: usize) -> Vec<Run> {
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut at = 0;
+    while at < data.len() {
+        let n = readable(&data[at..]);
+        if n > 0 {
+            at += n;
+            continue;
+        }
+        if at - start >= min {
+            found.push(Run { start, len: at - start });
+        }
+        at += 1;
+        start = at;
+    }
+    if at - start >= min {
+        found.push(Run { start, len: at - start });
+    }
+    found
+}
+
+/// Rejoins long runs that only a stray byte or two separates, such as a badly encoded letter.
+pub fn merge(runs: Vec<Run>) -> Vec<Run> {
+    let mut merged: Vec<Run> = Vec::new();
+    for run in runs {
+        match merged.last_mut() {
+            Some(last) if last.len >= 16 && run.len >= 16 && run.start - (last.start + last.len) <= 2 => {
+                last.len = run.start + run.len - last.start;
+            }
+            _ => merged.push(run),
+        }
+    }
+    merged
+}
+
+/// Alphabets other than Latin, coarse enough that random bytes rarely stay inside one.
+fn script_of(c: char) -> Option<u8> {
+    Some(match c as u32 {
+        0x0370..=0x03FF => 1,
+        0x0400..=0x052F => 2,
+        0x0530..=0x058F => 3,
+        0x0590..=0x05FF => 4,
+        0x0600..=0x06FF => 5,
+        0x0900..=0x0DFF => 6,
+        0x0E00..=0x0E7F => 7,
+        0x3040..=0x30FF | 0x4E00..=0x9FFF | 0x3000..=0x303F | 0xFF00..=0xFFEF => 8,
+        0xAC00..=0xD7AF => 9,
+        0x1F300..=0x1FAFF | 0x2600..=0x27BF => 10,
+        _ => return None,
+    })
+}
+
+fn non_latin(text: &str) -> usize {
+    let mut counts = [0usize; 11];
+    for c in text.chars() {
+        if let Some(s) = script_of(c) {
+            counts[s as usize] += 1;
+        }
+    }
+    counts.into_iter().max().unwrap_or(0)
+}
+
+fn has_address(lower: &str) -> bool {
+    let named = |s: &str| s.split(['/', '?', ':']).next().is_some_and(|h| h.contains('.') && h.len() >= 4);
+    if let Some((_, rest)) = lower.split_once("://") {
+        return named(rest);
+    }
+    lower.split(|c: char| c.is_whitespace() || "<>()[]\"',;".contains(c)).any(|word| {
+        if let Some(rest) = word.strip_prefix("www.") {
+            return named(rest);
+        }
+        word.split_once('@').is_some_and(|(user, host)| {
+            user.len() >= 2 && user.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b)) && {
+                let end = host.rsplit('.').next().unwrap_or("");
+                named(host) && (2..=6).contains(&end.len()) && end.bytes().all(|b| b.is_ascii_lowercase())
+            }
+        })
+    })
+}
+
+fn is_art(text: &str) -> bool {
+    let lines: Vec<&str> = text.split('\n').filter(|l| l.trim().len() >= 4).collect();
+    let mut symbols = [0usize; 128];
+    let mut visible = 0;
+    for b in text.bytes().filter(|b| b.is_ascii_graphic()) {
+        symbols[b as usize] += 1;
+        visible += 1;
+    }
+    let punctuation: usize = (0..128u8).filter(|b| b.is_ascii_punctuation()).map(|b| symbols[b as usize]).sum();
+    let mut most: Vec<usize> = symbols.to_vec();
+    most.sort_unstable_by(|a, b| b.cmp(a));
+    let top: usize = most[..4].iter().sum();
+    let dense = text.len() >= 60 && visible >= 20;
+    // Token records and code are full of punctuation too, but not of the same few symbols.
+    let structured = matches!(text.trim_start().as_bytes().first(), Some(b'{' | b'[' | b'<'));
+    dense
+        && !structured
+        && ((lines.len() >= 3 && punctuation * 2 > visible) || (top * 2 > visible && punctuation * 3 > visible))
+}
+
+fn vowel_share(text: &str) -> f32 {
+    let (mut vowels, mut letters) = (0, 0);
+    for b in text.bytes().filter(u8::is_ascii_alphabetic) {
+        letters += 1;
+        vowels += usize::from(b"aeiouyAEIOUY".contains(&b));
+    }
+    if letters == 0 { 0.0 } else { vowels as f32 / letters as f32 }
+}
+
+/// Upper case in the middle of words is what random letters look like.
+fn odd_case(text: &str) -> usize {
+    text.as_bytes().windows(2).filter(|w| w[0].is_ascii_lowercase() && w[1].is_ascii_uppercase()).count()
+}
+
+/// Hex codes and plain numbers are readable, but say nothing on their own.
+fn is_code(text: &str) -> bool {
+    let core = text.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    let core = core.strip_prefix("0x").unwrap_or(core);
+    let digits = core.bytes().filter(u8::is_ascii_digit).count();
+    let hex = core.len() >= 16 && digits >= 2 && core.bytes().all(|b| b.is_ascii_hexdigit());
+    let hexish = core.bytes().filter(u8::is_ascii_hexdigit).count() * 20 >= core.len() * 19;
+    let long = core.len() >= 40 && hexish && !core.contains(' ');
+    hex || long || (digits >= 4 && core.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_punctuation()))
+}
+
+/// One character over and over, as in filler keys.
+fn is_filler(text: &str) -> bool {
+    let mut counts = [0usize; 256];
+    text.bytes().for_each(|b| counts[b as usize] += 1);
+    !text.contains('\n') && counts.iter().max().is_some_and(|most| most * 5 >= text.len() * 4)
+}
+
+/// Judges a readable run. `deliberate` is for places that only ever hold chosen data.
+pub fn judge(text: &str, deliberate: bool) -> Option<Verdict> {
+    let trimmed = text.trim();
+    let chars = trimmed.chars().count();
+    let verdict = |level, reason, count: usize| Some(Verdict { level, reason, count: count as u32 });
+    if chars < 3 || is_filler(trimmed) {
+        return None;
+    }
+    if is_code(trimmed) {
+        return if deliberate || chars >= 24 { verdict(Level::Repeated, Reason::Code, 0) } else { None };
+    }
+
+    let foreign = non_latin(trimmed);
+    if foreign >= 4 && foreign * 2 >= trimmed.chars().filter(|c| c.is_alphabetic()).count() {
+        let level = if foreign >= 5 { Level::Clear } else { Level::Possible };
+        return verdict(level, Reason::Script, foreign);
+    }
+
+    let lower = trimmed.to_lowercase();
+    if has_address(&lower) {
+        return verdict(Level::Clear, Reason::Address, 1);
+    }
+
+    let letters = trimmed.chars().filter(|c| c.is_alphabetic()).count();
+    let spaces = trimmed.chars().filter(|c| c.is_whitespace()).count();
+    let mut known: Vec<&str> = Vec::new();
+    let mut known_letters = 0;
+    for word in words::split(&lower) {
+        if words::is_known(word) {
+            known_letters += word.len();
+            if !known.contains(&word) && known.len() < 1000 {
+                known.push(word);
+            }
+        }
+    }
+    let longest = known.iter().map(|w| w.len()).max().unwrap_or(0);
+    let mostly_letters = (letters + spaces) * 10 >= chars * 6;
+    let covered = known_letters * 2 >= letters;
+    let several = known.len() >= 2 && known_letters >= 6 && longest >= 3;
+    let one = known.len() == 1 && longest >= 5 && known_letters * 3 >= chars * 2;
+    let many = known.len() >= 5 && known_letters * 3 >= letters;
+    // Headlines are full of names, dates and amounts that no word list has.
+    let headline =
+        known.len() >= 4 && known_letters >= 14 && letters * 2 >= chars && (chars / 14..=chars / 3).contains(&spaces);
+    if ((several || one) && covered && mostly_letters && chars >= 6) || many || headline {
+        return verdict(Level::Clear, Reason::Words, known.len());
+    }
+
+    if is_art(trimmed) {
+        return verdict(Level::Clear, Reason::Art, chars);
+    }
+
+    let vowels = vowel_share(trimmed);
+    let natural = (0.2..=0.65).contains(&vowels) && odd_case(trimmed) * 12 <= letters;
+    let sentence = chars >= 24 && letters * 10 >= chars * 7 && (chars / 14..=chars / 3).contains(&spaces) && natural;
+    if sentence {
+        return verdict(Level::Clear, Reason::Sentence, chars);
+    }
+    if chars >= 24 {
+        return verdict(Level::Possible, Reason::LongText, chars);
+    }
+    let fragment = natural && letters * 10 >= chars * 7;
+    if deliberate || (chars >= 12 && fragment) || (chars >= 6 && fragment && longest >= 4) {
+        return verdict(Level::Possible, Reason::Fragment, chars);
+    }
+    None
+}
+
+/// Text for lists: capped, with control characters taken out.
+pub fn preview(data: &[u8], max: usize) -> String {
+    let head = &data[..data.len().min(max * 4)];
+    let text = String::from_utf8_lossy(head);
+    let mut out = String::new();
+    let clean = text.trim().chars().filter(|c| *c == '\n' || !c.is_control());
+    for (i, c) in clean.enumerate() {
+        if i == max {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Groups equal text, ignoring case and spacing.
+pub fn key(text: &str) -> i64 {
+    let normal = text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let hash = sha256::Hash::hash(normal.as_bytes());
+    i64::from_le_bytes(hash.as_byte_array()[..8].try_into().unwrap())
+}
