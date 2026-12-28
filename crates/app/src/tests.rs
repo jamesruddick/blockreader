@@ -830,6 +830,8 @@ fn every_key_and_phrase_is_listed_once() {
     node.add(vec![say(some_txid(1), &format!("the key is {wif} use it well"))]);
     node.add(vec![say(some_txid(2), phrase)]);
     node.add(vec![say(some_txid(3), &format!("again {wif}"))]);
+    node.add(vec![say(some_txid(4), &"7f".repeat(32))]);
+    node.add(vec![say(some_txid(5), &format!("write this down\n{}\nand keep it safe", phrase.replace(' ', "\n")))]);
     let app = node.scanned();
     let client = Client::new(&app);
     let reply = client.get("/api/keys");

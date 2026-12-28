@@ -215,6 +215,22 @@ pub fn recognize(text: &str) -> Vec<Hit> {
     hits
 }
 
+/// The keys and phrases in `text` that their checksums prove, each written out on its own: a
+/// phrase as its words alone, without a passphrase after it.
+pub fn proven(text: &str) -> Vec<String> {
+    recognize(text)
+        .into_iter()
+        .filter(|hit| hit.level == Level::Clear)
+        .map(|hit| {
+            let found = &text[hit.from..hit.to];
+            match hit.kind {
+                Kind::Mnemonic => found.split_whitespace().take(hit.count as usize).collect::<Vec<_>>().join(" "),
+                _ => found.to_owned(),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,6 +371,17 @@ mod tests {
         let started = std::time::Instant::now();
         assert!(recognize(&text).is_empty());
         assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn only_proven_keys_and_phrases_are_written_out() {
+        let key = wif([7; 32], true);
+        let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+        let spread = phrase.replace(' ', "\n  ");
+        let text = format!("first {key} then\n{spread} my own words");
+        assert_eq!(proven(&text), [key.as_str(), phrase]);
+        assert!(proven(&"ab".repeat(32)).is_empty());
+        assert!(proven(&phrase.replace("about", "zoo")).is_empty());
     }
 
     #[test]

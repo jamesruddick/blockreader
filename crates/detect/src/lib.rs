@@ -6,7 +6,7 @@ pub mod file;
 pub mod finding;
 pub mod image;
 pub mod join;
-mod keys;
+pub mod keys;
 mod markers;
 mod ordinals;
 mod scan;

@@ -285,6 +285,7 @@ Also pause if the disk itself has less than 10 GB free.
 | `GET`, `POST`, `PATCH`, `DELETE /api/notes` | Bookmarks and notes |
 | `PUT /api/corrections` | Set or clear a correction |
 | `GET /api/export?format=csv\|json&...` | Export using the same filters as findings |
+| `GET /api/keys` | Every proven private key and mnemonic phrase, one per line, as `keys.txt` |
 | `GET /api/history`, `POST /api/history/:id/undo` | Change history and undo |
 | `POST /api/storage/decision` | Answer to the storage limit question |
 | `GET /api/health` | Container health check |
