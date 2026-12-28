@@ -209,6 +209,15 @@ impl Chain {
     }
 }
 
+/// The first block that had to follow the witness rules.
+const SEGWIT_HEIGHT: u32 = 481_824;
+
+/// Before SegWit, miners already committed to witness data that their blocks did not include.
+fn witness_matches(block: &Block, height: u32) -> bool {
+    let has_witness = || block.txdata.iter().any(|tx| tx.input.iter().any(|i| !i.witness.is_empty()));
+    block.check_witness_commitment() || (height < SEGWIT_HEIGHT && !has_witness())
+}
+
 /// Everything needed to read one block without holding on to the chain.
 pub struct BlockSource {
     pub block: BlockRef,
@@ -246,9 +255,30 @@ impl BlockSource {
         if !block.check_merkle_root() {
             return Err(damaged("its merkle root does not match"));
         }
-        if !block.check_witness_commitment() {
+        if !witness_matches(&block, height) {
             return Err(damaged("its witness data does not match"));
         }
         Ok(block)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bitcoin::hashes::Hash;
+    use bitcoin::{Amount, BlockHash, ScriptBuf, TxOut, Witness};
+
+    use super::*;
+    use crate::testing::mine;
+
+    #[test]
+    fn early_witness_commitments_are_not_damage() {
+        let mut block = mine(BlockHash::all_zeros(), 1, b"early", vec![]);
+        assert!(witness_matches(&block, SEGWIT_HEIGHT));
+        let script = [&[0x6a, 0x24, 0xaa, 0x21, 0xa9, 0xed][..], &[7; 32]].concat();
+        block.txdata[0].output.push(TxOut { value: Amount::ZERO, script_pubkey: ScriptBuf::from_bytes(script) });
+        assert!(witness_matches(&block, SEGWIT_HEIGHT - 1));
+        assert!(!witness_matches(&block, SEGWIT_HEIGHT));
+        block.txdata[0].input[0].witness = Witness::from_slice(&[[0u8; 32]]);
+        assert!(!witness_matches(&block, SEGWIT_HEIGHT - 1));
     }
 }

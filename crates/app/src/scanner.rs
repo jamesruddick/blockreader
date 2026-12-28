@@ -24,7 +24,7 @@ const BATCH_BYTES: u64 = 48 * 1024 * 1024;
 const BATCH_BLOCKS: usize = 2000;
 const LOG_EVERY: Duration = Duration::from_secs(30);
 const BACKUP_CHECK: Duration = Duration::from_secs(3600);
-/// Damaged blocks tried again at each start.
+/// Unreadable blocks tried again together.
 const RETRY_BLOCKS: usize = 100;
 
 /// Saved in the index: the last block of the first full scan.
@@ -149,14 +149,13 @@ pub fn cycle(app: &Arc<App>, retried: &mut bool) -> Result<(), String> {
         }
     }
     follow_reorg(app)?;
-    if !*retried {
-        *retried = true;
-        retry_damaged(app)?;
-    }
     if app.storage.is_stopped() {
         measure(app)?;
         app.set_stage(Stage::Stopped);
         return Ok(());
+    }
+    if !*retried {
+        *retried = retry_unread(app)?;
     }
     match scan(app)? {
         Pause::CaughtUp => {
@@ -224,21 +223,34 @@ fn follow_reorg(app: &App) -> Result<(), String> {
     app.db.rollback(height + 1, |session, damaged| Joiner { app, session }.repair(damaged)).map_err(text)
 }
 
-/// Blocks that were damaged may have been repaired since.
-fn retry_damaged(app: &App) -> Result<(), String> {
+/// Blocks that could not be read may be readable now. Returns whether all of them were tried.
+fn retry_unread(app: &App) -> Result<bool, String> {
     let text = |e: index::SqlError| describe_sql(&e);
-    let lost = app.lost_entries().map_err(|e| e.to_string())?;
-    for (height, _) in app.db.block_errors(RETRY_BLOCKS).map_err(text)? {
-        let Some(source) = app.chain().as_ref().and_then(|c| c.source(height)) else { continue };
-        if let Ok(scanned) = read_and_scan(&source, &lost)
-            && scanned.entry.error.is_none()
-        {
-            log!("Block {height} can be read again");
-            app.db.forget_error(height).map_err(text)?;
-            save(app, &[scanned])?;
-        }
+    let mut heights = app.db.unread_blocks(0, RETRY_BLOCKS).map_err(text)?;
+    if heights.is_empty() {
+        return Ok(true);
     }
-    Ok(())
+    app.set_stage(Stage::Scanning);
+    let lost = app.lost_entries().map_err(|e| e.to_string())?;
+    let mut fixed = 0;
+    while let Some(&last) = heights.last() {
+        if app.is_stopping() || app.rescan.load(Ordering::Relaxed) || measure(app)? != Verdict::Fine {
+            return Ok(false);
+        }
+        let sources: Vec<_> = heights.iter().filter_map(|h| app.chain().as_ref().and_then(|c| c.source(*h))).collect();
+        let readable: Vec<_> = sources
+            .par_iter()
+            .filter_map(|source| read_and_scan(source, &lost).ok())
+            .filter(|scanned| scanned.entry.error.is_none())
+            .collect();
+        save(app, &readable)?;
+        fixed += readable.len();
+        heights = app.db.unread_blocks(last + 1, RETRY_BLOCKS).map_err(text)?;
+    }
+    if fixed > 0 {
+        log!("{fixed} blocks that were skipped before can be read now");
+    }
+    Ok(true)
 }
 
 fn measure(app: &App) -> Result<Verdict, String> {

@@ -334,6 +334,16 @@ impl Db {
         })
     }
 
+    /// Heights of blocks that could not be read, from `from` up.
+    pub fn unread_blocks(&self, from: u32, limit: usize) -> rusqlite::Result<Vec<u32>> {
+        self.read(|h| {
+            let mut sql = h.index.prepare_cached(
+                "SELECT height FROM blocks WHERE height >= ? AND error IS NOT NULL ORDER BY height LIMIT ?",
+            )?;
+            sql.query_map(params![from, limit], |r| r.get(0))?.collect()
+        })
+    }
+
     /// Places where a transaction ID was noted during the scan. The caller must confirm each one,
     /// since candidates keep only part of the ID.
     pub fn places_of(&self, txid: &[u8; 32]) -> rusqlite::Result<Vec<Id>> {

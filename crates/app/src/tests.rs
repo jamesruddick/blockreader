@@ -461,6 +461,33 @@ fn damaged_blocks_are_reported_and_tried_again() {
 }
 
 #[test]
+fn every_unread_block_is_tried_again() {
+    let mut node = Node::new();
+    let mut at = record(&genesis()).len() as u64;
+    let mut starts = Vec::new();
+    for n in 0..250 {
+        node.add(vec![say(some_txid(n), &format!("This is message number {n} in the chain"))]);
+        starts.push(at);
+        at += record(node.blocks.last().unwrap()).len() as u64;
+    }
+    node.add(vec![]);
+    node.add(vec![]);
+    for start in &starts {
+        node.folder.write_at(0, start + 150, &[0xAA; 4]);
+    }
+    let app = node.scanned();
+    assert_eq!(app.db.unread_blocks(0, 1000).unwrap().len(), 250);
+    drop(app);
+    for (start, block) in starts.iter().zip(&node.blocks[1..]) {
+        node.folder.write_at(0, *start, &record(block));
+    }
+    let app = node.scanned();
+    assert!(app.db.unread_blocks(0, 1000).unwrap().is_empty());
+    assert_eq!(search(&app, View::Discoveries, "message").len(), 250);
+    assert_eq!(app.db.tip().unwrap().unwrap().0, 252);
+}
+
+#[test]
 fn an_index_from_another_chain_is_refused() {
     let mut node = Node::new();
     node.add(vec![]);

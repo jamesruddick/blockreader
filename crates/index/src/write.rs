@@ -172,6 +172,8 @@ impl Db {
                     candidate.execute(params![Id::new(block.height, entry.index, 0).0, short(&entry.txid), c.flags])?;
                 }
             }
+            // A block that could not be read before is replaced.
+            tx.prepare_cached("DELETE FROM blocks WHERE height = ? AND error IS NOT NULL")?.execute([block.height])?;
             tx.prepare_cached("INSERT INTO blocks VALUES (?, ?, ?, ?)")?.execute(params![
                 block.height,
                 block.hash,
@@ -235,14 +237,6 @@ impl Db {
             }
         }
         Ok(())
-    }
-
-    /// Forgets that a block could not be read, so it can be saved again.
-    pub fn forget_error(&self, height: u32) -> rusqlite::Result<()> {
-        lock(&self.writer)
-            .index
-            .execute("DELETE FROM blocks WHERE height = ? AND error IS NOT NULL", [height])
-            .map(drop)
     }
 
     /// Applies a person's choice to a finding, or goes back to the automatic level.
