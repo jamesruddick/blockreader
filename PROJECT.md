@@ -138,6 +138,7 @@ Evidence to score:
 - File signatures: PNG, JPEG, GIF, WebP, PDF, ZIP, Gzip, 7-Zip
 - Whether the file validates, such as PNG checksums and end markers
 - "Public keys" that are not valid points on the curve, so cannot be real keys
+- Private keys as 64 hex digits or as WIF, whose checksum proves them, and BIP39 mnemonic phrases of 12, 15, 18, 21 or 24 words in any of the published BIP39 languages, with or without a passphrase after them. A phrase whose checksum matches is Clear; one that does not is only Possible, since prose can hold a run of common words.
 - The same text appearing in 25 or more blocks, which moves it to Repeated. Keep running counts, and move earlier copies too.
 
 Every finding records **why** it was flagged, and the page shows that reason.
@@ -293,6 +294,7 @@ Also pause if the disk itself has less than 10 GB free.
 The blockchain contains malicious code and reportedly some illegal material, so treat everything in it as hostile.
 
 - Show all chain text as plain text. Never insert it as HTML or run it.
+- Show text written in Markdown with its formatting, built from page elements and never from HTML. Links stay plain text, images are never loaded, and a switch shows the text as written.
 - Isolate text direction and mark invisible characters, which can disguise what a message says. Never turn links in chain text into clickable ones.
 - Show images as blurred previews. Make the preview on the server from a very small copy, so the full image never reaches the browser until it is tapped.
 - Warn on first use that blurred images can still be recognizable. Offer a setting that turns previews off.
@@ -442,6 +444,7 @@ Everything in this document is built together as one complete release. There are
 | Minimum screen width | 320 px, nothing narrower |
 | Alerts | Inside the page only |
 | Extras | Bookmarks and notes, corrections, What's new, export |
+| Private keys and mnemonics | Labeled and found, in hex, WIF and BIP39, with or without a passphrase |
 | Build approach | One complete build, no phases |
 | Project name | BlockReader |
 | License | MIT, James Ruddick |

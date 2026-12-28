@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { get, messageOf } from '@/api/client';
 import type { TextPart } from '@/api/types';
 import { useData } from '@/api/use-data';
 import { count, size } from '@/lib/format';
+import { looksLikeMarkdown } from '@/lib/markdown';
 import { Button, buttonClass } from './button';
 import { ChainText } from './chain-text';
 import { CopyButton } from './copy-button';
 import { Icon } from './icon';
+import { Markdown } from './markdown';
 import { Picture } from './picture';
 import { ErrorNote, Loading } from './state';
 
@@ -16,11 +18,18 @@ function TextContent({ id, wide }: { id: number | string; wide: boolean }) {
   const [rest, setRest] = useState<{ id: number | string; parts: TextPart[] }>({ id, parts: [] });
   const [error, setError] = useState<string | null>(null);
   const [wrap, setWrap] = useState(!wide);
+  const [plain, setPlain] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: starts over for another item
-  useEffect(() => setWrap(!wide), [id, wide]);
+  useEffect(() => {
+    setWrap(!wide);
+    setPlain(false);
+  }, [id, wide]);
+  const parts = first.data ? [first.data, ...(rest.id === id ? rest.parts : [])] : [];
+  const text = parts.map(p => p.text).join('');
+  const markdown = useMemo(() => looksLikeMarkdown(first.data?.text ?? ''), [first.data]);
 
   if (!first.data) return first.error ? <ErrorNote message={first.error} onRetry={first.reload} /> : <Loading rows={2} />;
-  const parts = [first.data, ...(rest.id === id ? rest.parts : [])];
+  const formatted = markdown && !plain;
   const next = parts.at(-1)!.next;
   const more = () => {
     setError(null);
@@ -34,10 +43,8 @@ function TextContent({ id, wide }: { id: number | string; wide: boolean }) {
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box has to be reachable by keyboard
         tabIndex={0}
         aria-label="Text"
-        className={`max-h-[70vh] overflow-auto rounded-md bg-shade px-4 py-4 ${wrap ? 'whitespace-pre-wrap' : 'font-mono text-sm leading-tight whitespace-pre'}`}>
-        {parts.map(part => (
-          <ChainText key={part.offset} text={part.text} />
-        ))}
+        className={`max-h-[70vh] overflow-auto rounded-md bg-shade px-4 py-4 ${formatted ? '' : wrap ? 'whitespace-pre-wrap' : 'font-mono text-sm leading-tight whitespace-pre'}`}>
+        {formatted ? <Markdown text={text} /> : parts.map(part => <ChainText key={part.offset} text={part.text} />)}
       </section>
       {error && <ErrorNote message={error} />}
       <div className="mt-3 flex flex-wrap gap-2">
@@ -46,10 +53,17 @@ function TextContent({ id, wide }: { id: number | string; wide: boolean }) {
             Load More ({size(next)} of {size(first.data.total)})
           </Button>
         )}
-        <Button aria-pressed={!wrap} onClick={() => setWrap(w => !w)}>
-          Keep Lines As Written
-        </Button>
-        <CopyButton text={parts.map(p => p.text).join('')} label={next === null ? 'Copy Text' : 'Copy Loaded Text'} />
+        {markdown && (
+          <Button aria-pressed={formatted} onClick={() => setPlain(p => !p)}>
+            Show Formatting
+          </Button>
+        )}
+        {!formatted && (
+          <Button aria-pressed={!wrap} onClick={() => setWrap(w => !w)}>
+            Keep Lines As Written
+          </Button>
+        )}
+        <CopyButton text={text} label={next === null ? 'Copy Text' : 'Copy Loaded Text'} />
       </div>
     </div>
   );
