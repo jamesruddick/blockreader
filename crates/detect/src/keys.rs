@@ -215,12 +215,11 @@ pub fn recognize(text: &str) -> Vec<Hit> {
     hits
 }
 
-/// The keys and phrases in `text` that their checksums prove, each written out on its own: a
-/// phrase as its words alone, without a passphrase after it.
-pub fn proven(text: &str) -> Vec<String> {
+/// Every key and phrase in `text`, each written out on its own: a phrase as its words alone,
+/// without a passphrase after it.
+pub fn written(text: &str) -> Vec<String> {
     recognize(text)
         .into_iter()
-        .filter(|hit| hit.level == Level::Clear)
         .map(|hit| {
             let found = &text[hit.from..hit.to];
             match hit.kind {
@@ -374,14 +373,15 @@ mod tests {
     }
 
     #[test]
-    fn only_proven_keys_and_phrases_are_written_out() {
+    fn keys_and_phrases_are_written_out_alone() {
         let key = wif([7; 32], true);
         let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
         let spread = phrase.replace(' ', "\n  ");
         let text = format!("first {key} then\n{spread} my own words");
-        assert_eq!(proven(&text), [key.as_str(), phrase]);
-        assert!(proven(&"ab".repeat(32)).is_empty());
-        assert!(proven(&phrase.replace("about", "zoo")).is_empty());
+        assert_eq!(written(&text), [key.as_str(), phrase]);
+        let hex = "ab".repeat(32);
+        assert_eq!(written(&format!("key: 0x{hex}.")), [format!("0x{hex}")]);
+        assert!(written(&phrase.replace("about", "zoo")).is_empty());
     }
 
     #[test]

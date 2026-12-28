@@ -838,7 +838,7 @@ fn every_key_and_phrase_is_listed_once() {
     assert_eq!(reply.status, 200);
     assert!(reply.head.contains("attachment; filename=\"keys.txt\""), "{}", reply.head);
     let text = String::from_utf8(reply.body).unwrap();
-    assert_eq!(text.lines().collect::<Vec<_>>(), [wif.as_str(), phrase]);
+    assert_eq!(text.lines().collect::<Vec<_>>(), [wif.as_str(), phrase, &"7f".repeat(32)]);
 }
 
 #[test]

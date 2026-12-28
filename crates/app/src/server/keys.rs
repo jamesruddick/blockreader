@@ -1,4 +1,4 @@
-//! Every private key and mnemonic phrase found so far that its checksum proves, one per line.
+//! Every private key and mnemonic phrase found so far, one per line.
 
 use std::collections::HashSet;
 use std::hash::BuildHasher;
@@ -18,7 +18,6 @@ use crate::state::App;
 
 const BATCH: usize = 500;
 
-/// Hex keys have no checksum and are mostly transaction IDs, so only Clear findings are read.
 /// A finding's text can hold more than its key, such as a whole inscription, so the key is taken
 /// out of it. The same key can turn up in many blocks; each is listed once.
 fn write(app: &App, out: &Sender<std::io::Result<Bytes>>) -> Result<(), Box<dyn std::error::Error>> {
@@ -27,7 +26,7 @@ fn write(app: &App, out: &Sender<std::io::Result<Bytes>>) -> Result<(), Box<dyn 
     for &view in View::ALL {
         let mut filter = Filter {
             view,
-            levels: vec![Level::Clear],
+            levels: Level::ALL.to_vec(),
             kinds: vec![Kind::Key, Kind::Mnemonic],
             query: None,
             from: None,
@@ -39,7 +38,7 @@ fn write(app: &App, out: &Sender<std::io::Result<Bytes>>) -> Result<(), Box<dyn 
         loop {
             let page = app.db.findings(&filter)?;
             let mut text = String::new();
-            for key in page.rows.iter().flat_map(|row| keys::proven(&row.preview)) {
+            for key in page.rows.iter().flat_map(|row| keys::written(&row.preview)) {
                 if seen.insert(hasher.hash_one(&key)) {
                     text += &key;
                     text.push('\n');
