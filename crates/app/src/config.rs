@@ -30,7 +30,7 @@ pub struct Config {
     pub scan_to: ScanTo,
 
     /// Most space to use, in gigabytes.
-    #[arg(long, env = "INDEX_LIMIT_GB", default_value_t = 25.0, value_parser = parse_positive)]
+    #[arg(long, env = "INDEX_LIMIT_GB", default_value_t = 100.0, value_parser = parse_positive)]
     pub index_limit_gb: f64,
 
     /// Pause when the disk has less than this many gigabytes free.

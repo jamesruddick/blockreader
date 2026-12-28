@@ -15,7 +15,7 @@ export function StorageChoice({ canStop }: { canStop: boolean }) {
   const previews = useStatus(s => s.previews);
   const { busy, error, run } = useAction();
   const current = limit / GB;
-  const [wanted, setWanted] = useState(String(Math.ceil(current * 1.5)));
+  const [wanted, setWanted] = useState('');
   const field = useId();
   const decide = (decision: Decision) =>
     run(async () => {
@@ -41,6 +41,7 @@ export function StorageChoice({ canStop }: { canStop: boolean }) {
             min={Math.floor(current) + 1}
             max={100000}
             step="any"
+            placeholder={String(Math.round(current * 10) / 10)}
             value={wanted}
             onChange={e => setWanted(e.target.value)}
           />

@@ -28,7 +28,7 @@ The pictures show the made-up demo chain.
 You need:
 
 - Bitcoin Core with its full, **unpruned** `blocks` folder
-- Up to 25 GB of free space on an SSD for the index. You can change the limit.
+- Up to 100 GB of free space on an SSD for the index. You can change the limit.
 
 ## Run It With Docker
 
@@ -93,7 +93,7 @@ Then open `http://localhost:8400`. Stop it with Ctrl+C. It continues where it le
 | `--backups` | `BLOCKREADER_BACKUPS` | `backups` in the data folder | Where daily backups of notes go |
 | `--listen` | `BLOCKREADER_LISTEN` | `0.0.0.0:8400` | Address and port of the page |
 | `--scan-to` | `SCAN_TO` | `tip` | Last block to scan, or `tip` to follow new blocks |
-| `--index-limit-gb` | `INDEX_LIMIT_GB` | `25` | Most space to use. The scan pauses and asks at 95% |
+| `--index-limit-gb` | `INDEX_LIMIT_GB` | `100` | Most space to use. The scan pauses and asks at 95% |
 | `--min-free-gb` | `MIN_FREE_GB` | `10` | Pause when the disk has less than this free |
 | `--allowed-hosts` | `ALLOWED_HOSTS` | none | Computer names the page may be opened by, separated by commas |
 | `--threads` | `SCAN_THREADS` | all cores | Threads used for scanning |
