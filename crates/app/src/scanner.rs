@@ -384,7 +384,7 @@ fn update_speed(app: &App, started: Instant, blocks: u32, bytes: u64, left: u64)
     let seconds = started.elapsed().as_secs_f64().max(0.001);
     let mut progress = lock(&app.progress);
     progress.blocks_per_second = f64::from(blocks) / seconds;
-    progress.seconds_left = (bytes > 0).then(|| (left as f64 / (bytes as f64 / seconds)) as u64);
+    progress.seconds_left = (bytes > 0).then_some((left as f64 / (bytes as f64 / seconds)) as u64);
 }
 
 fn save(app: &App, blocks: &[Scanned]) -> Result<(), String> {

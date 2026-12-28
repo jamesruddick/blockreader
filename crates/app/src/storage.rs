@@ -156,7 +156,7 @@ impl Storage {
             _ => inner.mark = Some((done, findings)),
         }
         // Until a full window has passed, the average so far is the best guess there is.
-        let rate = inner.rate.or((done > 0).then(|| findings as f64 / done as f64));
+        let rate = inner.rate.or((done > 0).then_some(findings as f64 / done as f64));
         report.projected = rate.map(|r| report.total + (r * total.saturating_sub(done) as f64) as u64);
         if inscriptions == 0 {
             inner.before_inscriptions = Some(findings);
