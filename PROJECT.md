@@ -192,9 +192,9 @@ Both the block files and the index are on an internal SSD.
 - **Keep backups in a `backups` folder inside the data folder.** With Docker, make the data folder a normal folder, not a Docker volume, so `docker compose down -v` cannot delete the notes and backups.
 - **Upgrades:** version all three files. Back up `notes.db` before changing its structure.
 
-### The 100 GB limit
+### The 25 GB limit
 
-The limit covers everything the app stores, including temporary files. Show the current size and a projected final size during the scan, and warn at 80%.
+This is the default, and it can be raised. The limit covers everything the app stores, including temporary files. Show the current size and a projected final size during the scan, and warn at 80%.
 
 At 95%, **pause the scan and ask**, leaving room for notes and backups. Browsing and editing keep working. The page offers:
 
@@ -436,7 +436,7 @@ Everything in this document is built together as one complete release. There are
 | Who can edit? | Anyone who can open it, with history and undo |
 | Systems | Windows, macOS, Linux |
 | How it runs | Docker container, or the same program on its own |
-| Storage | Internal SSD, index up to 100 GB |
+| Storage | Internal SSD, index up to 25 GB unless raised |
 | When the limit is reached | Pause and ask |
 | Images | Blurred previews |
 | Minimum screen width | 320 px, nothing narrower |
