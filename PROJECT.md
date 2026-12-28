@@ -302,7 +302,7 @@ The blockchain contains malicious code and reportedly some illegal material, so 
 - Send a strict Content Security Policy and `X-Content-Type-Options: nosniff`.
 - Accept only `localhost`, IP addresses and names listed in `ALLOWED_HOSTS` in the `Host` header. This stops other websites from reaching the app.
 - Accept changes only as JSON with a matching `Origin` header, with limits on size and request rate.
-- Run the container as a non-root user with a read-only file system, no extra privileges and a memory limit.
+- Run the container as a non-root user by default, with the blocks folder mounted read-only.
 
 ### Accepted risk: open home access
 
@@ -322,43 +322,20 @@ This is the intended setup. It will not work until the project is built.
 services:
   blockreader:
     build: .
+    user: ${PUID:-65532}:${PGID:-65532}
     ports:
-      - "8400:8400"
+      - 8400:8400
     volumes:
-      - type: bind
-        source: ${BLOCKS_DIR:?Set BLOCKS_DIR to your blocks folder}
-        target: /blocks
-        read_only: true
-        bind:
-          create_host_path: false
+      - ${BLOCKS_DIR:?Set BLOCKS_DIR to your blocks folder}:/blocks:ro
       - reader-data:/data
       - ./backups:/backups
-    environment:
-      SCAN_TO: tip
-      INDEX_LIMIT_GB: 100
-      SQLITE_TMPDIR: /data/tmp
-      ALLOWED_HOSTS: ""
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 4g
-    healthcheck:
-      test: ["CMD", "/blockreader", "health"]
-      interval: 30s
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: "3"
     restart: unless-stopped
 
 volumes:
   reader-data:
 ```
 
-Put the folder in a `.env` file next to it, then run `docker compose up -d`:
+The health check and `SQLITE_TMPDIR` are set in the `Dockerfile`. Put the folder in a `.env` file next to `compose.yaml`, then run `docker compose up -d`:
 
 ```bash
 BLOCKS_DIR=/path/to/Bitcoin/blocks
@@ -376,8 +353,8 @@ Open `http://localhost:8400` on that computer, or `http://<computer's IP address
 
 - **Windows and macOS:** Docker reads shared folders through a virtual machine, which can be much slower. If the scan is too slow, use the standalone program.
 - **Windows and macOS:** keep the index in the Docker volume, not a shared folder, and give Docker Desktop's disk enough room for the 100 GB limit.
-- **Linux:** the container's user must be able to read the blocks folder and write to `/data` and `./backups`. Bitcoin Core often keeps its folder private to one user, so document setting `user:` to match, and test that the data volume is still writable.
-- **Computer names:** to open the page by name, such as `http://my-pc.local:8400`, add the name to `ALLOWED_HOSTS`.
+- **Linux:** the container's user must be able to read the blocks folder and write to `/data` and `./backups`. Bitcoin Core often keeps its folder private to one user, so document setting `PUID` and `PGID` in `.env` to match, and test that the data volume is still writable.
+- **Computer names:** to open the page by name, such as `http://my-pc.local:8400`, add the name to `ALLOWED_HOSTS` under `environment:` in `compose.yaml`.
 
 ### Without Docker
 
@@ -397,7 +374,7 @@ Everything in this document is built together as one complete release. There are
 
 - [ ] The genesis block's hash and headline are correct
 - [ ] Scrambled, out-of-order, stale, missing and half-written blocks are all handled
-- [ ] The full chain is scanned within the memory limit, and new blocks appear on their own
+- [ ] The full chain is scanned without memory growing past 4 GB, and new blocks appear on their own
 - [ ] A scan can be killed and restarted with no lost or duplicate findings
 
 **Finding**
@@ -442,7 +419,7 @@ Everything in this document is built together as one complete release. There are
 - [ ] Upgrading from the previous version has been tested
 - [ ] `amd64` and `arm64` images, and standalone programs for each system, are built and published with version numbers
 - [ ] Errors are shown in plain language: missing folder, pruned node, no permission, disk full
-- [ ] Logs show progress and errors, and rotate so they cannot fill the disk
+- [ ] Logs show progress and errors, and stay small enough not to fill the disk
 
 ## Open source
 
