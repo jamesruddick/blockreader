@@ -326,8 +326,21 @@ pub fn json_text(json: &str) -> Option<String> {
 /// Groups equal text, ignoring case and spacing. Numbers and long hex codes count as the same, so a
 /// template sent over and over with a new number each time is seen to repeat.
 pub fn key(text: &str) -> i64 {
-    let normal = text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    let hash = sha256::Hash::hash(template(&normal).as_bytes());
+    hashed(&template(&normal(text)))
+}
+
+/// Groups only text that is the same apart from case and spacing. Keys need this, since every
+/// hex key would otherwise look like the same template.
+pub fn exact_key(text: &str) -> i64 {
+    hashed(&normal(text))
+}
+
+fn normal(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+fn hashed(text: &str) -> i64 {
+    let hash = sha256::Hash::hash(text.as_bytes());
     i64::from_le_bytes(hash.as_byte_array()[..8].try_into().unwrap())
 }
 

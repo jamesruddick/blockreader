@@ -21,6 +21,8 @@ export function ScanProgress() {
       <div className="mb-1.5 flex flex-wrap justify-between gap-x-4 text-sm tabular-nums">
         <p className="font-medium">
           Scanned to block {count(height ?? 0)} of {count(last)}
+          {/* Newer blocks are far larger, so the bar follows the data rather than the block count. */}
+          <span className="font-normal text-faint"> ({Math.floor(share * 100)}% of the data)</span>
         </p>
         <p className="text-faint">
           {count(Math.round(speed))} blocks per second{left !== null && `, ${duration(left)} left`}

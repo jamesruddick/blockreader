@@ -114,7 +114,11 @@ fn text_finding(source: Source, start: usize, data: &[u8], kind: Kind, verdict: 
         reason: verdict.reason,
         count: verdict.count,
         preview: text::preview(data, PREVIEW_CHARS),
-        text_key: Some(text::key(&text)),
+        text_key: Some(if matches!(kind, Kind::Key | Kind::Mnemonic) {
+            text::exact_key(&text)
+        } else {
+            text::key(&text)
+        }),
         links: Links::default(),
         parts: 1,
     }
@@ -183,7 +187,7 @@ fn unwrapped(source: Source, start: usize, len: usize, encoding: Encoding, conte
     };
     (finding.level, finding.reason, finding.count) = (verdict.level, verdict.reason, verdict.count);
     finding.preview = text::preview(shown.as_bytes(), PREVIEW_CHARS);
-    finding.text_key = Some(text::key(&shown));
+    finding.text_key = Some(if key.is_some() { text::exact_key(&shown) } else { text::key(&shown) });
     Some(finding)
 }
 
@@ -326,6 +330,7 @@ fn inscribed_text(body: &[u8], finding: &mut Finding) {
         finding.text_key = Some(text::key(&text));
         if let Some(hit) = keys::recognize(&text).into_iter().next() {
             (finding.kind, finding.level, finding.reason, finding.count) = (hit.kind, hit.level, hit.reason, hit.count);
+            finding.text_key = Some(text::exact_key(&text));
         } else if let Some(reason) = signed::armor(&text) {
             finding.reason = reason;
         }

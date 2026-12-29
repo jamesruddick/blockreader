@@ -25,27 +25,28 @@ struct List {
     index: HashMap<&'static str, u16>,
 }
 
-/// Every published BIP39 word list. A phrase must come wholly from one of them.
+/// Every published BIP39 word list. A phrase must come wholly from one of them. Lists with accents
+/// or marks are also read decomposed, so a phrase matches however its characters were written.
 static LISTS: LazyLock<Vec<List>> = LazyLock::new(|| {
     [
-        include_str!("bip39-en.txt"),
-        include_str!("bip39-es.txt"),
-        include_str!("bip39-fr.txt"),
-        include_str!("bip39-it.txt"),
-        include_str!("bip39-pt.txt"),
-        include_str!("bip39-cs.txt"),
-        include_str!("bip39-ja.txt"),
-        include_str!("bip39-ko.txt"),
-        include_str!("bip39-zh-hans.txt"),
-        include_str!("bip39-zh-hant.txt"),
+        (include_str!("bip39-en.txt"), ""),
+        (include_str!("bip39-es.txt"), include_str!("bip39-es-nfd.txt")),
+        (include_str!("bip39-fr.txt"), include_str!("bip39-fr-nfd.txt")),
+        (include_str!("bip39-it.txt"), ""),
+        (include_str!("bip39-pt.txt"), ""),
+        (include_str!("bip39-cs.txt"), ""),
+        (include_str!("bip39-ja.txt"), include_str!("bip39-ja-nfd.txt")),
+        (include_str!("bip39-ko.txt"), include_str!("bip39-ko-nfd.txt")),
+        (include_str!("bip39-zh-hans.txt"), ""),
+        (include_str!("bip39-zh-hant.txt"), ""),
     ]
     .into_iter()
-    .map(|text| {
-        let words: Vec<&str> = text.split_ascii_whitespace().collect();
-        List {
-            index: words.iter().enumerate().map(|(i, w)| (*w, i as u16)).collect(),
-            words: words.into_iter().collect(),
+    .map(|(composed, decomposed)| {
+        let mut index = HashMap::new();
+        for text in [composed, decomposed] {
+            index.extend(text.split_ascii_whitespace().enumerate().map(|(i, w)| (w, i as u16)));
         }
+        List { words: index.keys().copied().collect(), index }
     })
     .collect()
 });

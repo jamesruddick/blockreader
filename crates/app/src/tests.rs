@@ -897,3 +897,17 @@ fn text_spread_over_inputs_is_read_as_one() {
     assert_eq!((join.item.method, join.item.pieces.len()), (Method::SameTransaction, 3));
     assert_eq!(String::from_utf8(app.join_content(&join.item).unwrap()).unwrap(), lines.concat());
 }
+
+#[test]
+fn different_hex_keys_are_not_repeats() {
+    let mut node = Node::new();
+    for n in 1..=30u8 {
+        let key: String =
+            (0..32u8).map(|i| format!("{:02x}", n.wrapping_mul(37).wrapping_add(i.wrapping_mul(11)) | 1)).collect();
+        node.add(vec![say(some_txid(u64::from(n)), &key)]);
+    }
+    let app = node.scanned();
+    let keys: Vec<Row> = rows(&app, View::Discoveries).into_iter().filter(|r| r.kind == Kind::Key).collect();
+    assert_eq!(keys.len(), 30);
+    assert!(keys.iter().all(|r| r.level == Level::Possible), "{:?}", keys.iter().map(|r| r.level).collect::<Vec<_>>());
+}

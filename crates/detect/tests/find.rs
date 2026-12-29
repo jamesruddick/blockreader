@@ -622,3 +622,32 @@ fn chancecoin_records_are_routine() {
     let found = only(&with_change(in_keys(&record)));
     assert_eq!((found.level, found.reason, found.preview.as_str()), (Level::Repeated, Reason::Marker, "Chancecoin"));
 }
+
+#[test]
+fn mnemonic_phrases_in_every_language() {
+    // Each is written the usual way, with accents and marks composed into single characters.
+    let phrases = [
+        ("en", "december poet net silk surprise weekend switch record champion illness shadow ski"),
+        ("es", "jabón caimán diente camino sur iris senda sueño llanto gigante leña honra"),
+        ("fr", "brillant suspect divertir piston aisance hélium fémur adepte coupure question sidéral démolir"),
+        ("it", "rigare rifasare tombola tardivo motosega serata poligono ribelle utilizzo nevrotico cugino bottino"),
+        ("pt", "renovado blindado farelo tentar ontem desfiado ejetar duelar fatia tangente ocupado ativo"),
+        ("cs", "svatba trus zrychlit dorost cukr deska smrk zprvu bokorys zarazit vandal dnes"),
+        (
+            "ja",
+            "ひたむき　ぬすむ　きもだめし　ざつおん　まなぶ　たんのう　さつえい　てんぼうだい　けんめい　うちがわ　ちから　ぶんぽう",
+        ),
+        ("ko", "이것 막내 발음 축구 마중 바구니 간격 날씨 금년 종교 언론 남녀"),
+        ("zh-hans", "效 胜 道 姓 突 粘 猛 运 羊 尖 启 距"),
+        ("zh-hant", "秦 震 機 膽 夢 楚 魚 沫 坦 興 矽 六"),
+        // The same Spanish phrase with its accents written as separate marks.
+        (
+            "es, decomposed",
+            "jabo\u{301}n caima\u{301}n diente camino sur iris senda suen\u{303}o llanto gigante len\u{303}a honra",
+        ),
+    ];
+    for (language, phrase) in phrases {
+        let found = only(&with_change(vec![op_return(phrase.as_bytes())]));
+        assert_eq!((found.kind, found.level, found.count), (Kind::Mnemonic, Level::Clear, 12), "{language}");
+    }
+}
