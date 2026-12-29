@@ -194,11 +194,15 @@ const PROTOCOLS: &[&str] = &[
 ];
 
 /// The length of a tag a service put in front of a message someone wrote, such as Eternity Wall's
-/// `EW `. Its first messages left out the space.
+/// `EW `, whose first messages left out the space, or ProofOfWork.Me's `pwm1:m:`.
 pub fn message_tag(text: &[u8]) -> usize {
     match text {
         [b'E', b'W', b' ', ..] => 3,
         [b'E', b'W', upper, lower, ..] if upper.is_ascii_uppercase() && lower.is_ascii_lowercase() => 2,
+        [b'p', b'w', letter, digit, b':', rest @ ..] if letter.is_ascii_lowercase() && digit.is_ascii_digit() => {
+            let name = rest.iter().take(12).take_while(|b| b.is_ascii_lowercase()).count();
+            if name > 0 && rest.get(name) == Some(&b':') { 5 + name + 1 } else { 0 }
+        }
         _ => 0,
     }
 }
@@ -209,6 +213,13 @@ pub fn is_pool_tag(lower: &str) -> bool {
 
 pub fn is_protocol(lower: &str) -> bool {
     PROTOCOLS.iter().any(|tag| lower.starts_with(tag)) || lower.get(3..7) == Some(":to:")
+}
+
+/// Whether stored data starts with a protocol's marker, which can hold bytes that are not text,
+/// such as Open Assets' `OA` and version. Text further in is then part of the record.
+pub fn is_protocol_data(data: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&data[..data.len().min(16)]).to_lowercase();
+    is_protocol(&head)
 }
 
 /// The start of an Atomicals mint, which carries fixed field names and codes.

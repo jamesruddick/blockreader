@@ -1,11 +1,10 @@
 import { copyFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import { answerPreviews, findingIn, PREVIEWS, scanned } from './helpers';
+import { findingIn, scanned } from './helpers';
 
-test.beforeEach(async ({ page, request }) => {
+test.beforeEach(async ({ request }) => {
   await scanned(request);
-  await answerPreviews(page);
 });
 
 const rows = (page: Page) => page.getByRole('main').getByRole('article');
@@ -90,40 +89,12 @@ test('chain text is only ever text', async ({ page, request }) => {
   expect(alerted).toBe(false);
 });
 
-test('whole images can be shown without a tap', async ({ page, request }) => {
+test('an image is shown in full straight away', async ({ page, request }) => {
   const image = await findingIn(request, 400);
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Show Images' }).click();
-  await expect(page.getByRole('button', { name: 'Show Images' })).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.evaluate(key => localStorage.getItem(key), PREVIEWS)).toBe('images');
-  // The first-use answer is set again on each load, so the choice is carried over the same way.
-  await answerPreviews(page, 'images');
   await page.goto(`/finding/${image.id}`);
-  const button = page.getByRole('button', { name: 'Hide Image From Block 400' });
-  await expect(button.locator('img')).toHaveAttribute('src', /\/api\/images\/\w+$/);
-  await button.click();
-  await expect(page.getByRole('button', { name: 'Show Image From Block 400' }).locator('img')).toHaveAttribute('src', /preview$/);
-});
-
-test('a full image is requested only after a tap', async ({ page, request }) => {
-  const image = await findingIn(request, 400);
-  const full: string[] = [];
-  page.on('request', r => /\/api\/images\/\w+$/.test(r.url()) && full.push(r.url()));
-  await page.goto(`/finding/${image.id}`);
-  const button = page.getByRole('button', { name: 'Show Image From Block 400' });
-  await expect(button.locator('img')).toHaveAttribute('src', /preview$/);
-  expect(full).toEqual([]);
-  await button.click();
-  await expect(page.getByRole('button', { name: 'Hide Image From Block 400' })).toBeVisible();
-  await expect.poll(() => full.length).toBe(1);
-  await expect
-    .poll(() =>
-      page
-        .locator('main img')
-        .first()
-        .evaluate((i: HTMLImageElement) => i.naturalWidth),
-    )
-    .toBe(64);
+  const picture = page.getByRole('img', { name: 'From Block 400' });
+  await expect(picture).toHaveAttribute('src', /\/api\/images\/\w+$/);
+  await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(64);
 });
 
 test('bookmarks, notes, corrections, and undo', async ({ page, request }) => {

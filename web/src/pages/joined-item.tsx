@@ -11,10 +11,9 @@ import { CopyButton } from '@/components/copy-button';
 import { EntryTools } from '@/components/entry-tools';
 import { Icon } from '@/components/icon';
 import { Facts, PageTitle, Section } from '@/components/page';
-import { PreviewNotice } from '@/components/picture';
 import { ErrorNote, Loading } from '@/components/state';
 import { useAction } from '@/components/use-action';
-import { count, fieldName, fileType, methodName, plural, short, size, sourceName, statusHint } from '@/lib/format';
+import { count, fieldName, fileType, isGathered, joinLabel, methodName, plural, short, size, sourceName, statusHint } from '@/lib/format';
 
 const PAGE = 50;
 
@@ -101,12 +100,17 @@ export function JoinedItemPage() {
   const fields = [...new Set(data.spans.map(s => s.field))];
   return (
     <>
-      <PageTitle title="Joined Item" />
+      <PageTitle title={joinLabel(data.method)} />
       <div className="mb-6 flex flex-wrap items-center gap-3">
-        <StatusBadge status={data.status} />
-        <p className="max-w-prose text-sm">{statusHint[data.status]}</p>
+        {isGathered(data.method) ? (
+          <p className="max-w-prose text-sm">Separate messages that are linked on the chain, shown together in order.</p>
+        ) : (
+          <>
+            <StatusBadge status={data.status} />
+            <p className="max-w-prose text-sm">{statusHint[data.status]}</p>
+          </>
+        )}
       </div>
-      {data.picture && <PreviewNotice />}
       <Content id={hash} item={data} />
       <div className="mt-6">
         <EntryTools place={{ joined: hash }} entry={data.note} onChange={note => change(d => ({ ...d, note }))}>
@@ -129,7 +133,7 @@ export function JoinedItemPage() {
           ]}
         />
       </Section>
-      <Section title="Pieces">
+      <Section title={isGathered(data.method) ? 'Messages' : 'Pieces'}>
         {data.method === 'list' && data.status === 'incomplete' && <MissingPieces hash={hash} missing={missing} onFound={reload} />}
         <ol className="border-t border-line">
           {data.pieces.slice(0, shown).map((piece, i) => (

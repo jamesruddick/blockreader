@@ -12,12 +12,26 @@ import { EntryTools } from '@/components/entry-tools';
 import { JoinedRow } from '@/components/finding-row';
 import { HexView } from '@/components/hex-view';
 import { Facts, PageTitle, Section } from '@/components/page';
-import { PreviewNotice } from '@/components/picture';
 import { ErrorNote, Loading } from '@/components/state';
-import { count, fieldName, fileType, moment, size, sourceName, viewName } from '@/lib/format';
+import { count, encodingName, fieldName, fileType, joinLabel, moment, size, sourceName, viewName } from '@/lib/format';
 import { marksIn } from '@/lib/hex';
 
 const MAX_FIELDS = 20;
+
+/** Links to other inscriptions by ID, which a search finds. */
+function Inscriptions({ ids }: { ids: string[] }) {
+  return (
+    <ul className="flex flex-col items-end gap-1">
+      {ids.map(id => (
+        <li key={id}>
+          <Link to={`/search?q=${id}`} className="font-mono text-xs break-all">
+            {id}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function FindingPage() {
   const { id = '' } = useParams();
@@ -46,7 +60,6 @@ export function FindingPage() {
           {f.reason}
         </p>
       </div>
-      {f.picture && <PreviewNotice />}
       <Content id={f.id} item={f} wide={f.reason.includes('drawing')} />
       <div className="mt-6 flex flex-col gap-6">
         <EntryTools
@@ -63,7 +76,7 @@ export function FindingPage() {
         <Correction finding={f} onChange={() => update(reload)} />
       </div>
       {f.joined && (
-        <Section title="Part of a Joined Item">
+        <Section title={`Part of a ${joinLabel(f.joined.method)}`}>
           <ul className="border-t border-line">
             <JoinedRow item={f.joined} />
           </ul>
@@ -76,6 +89,7 @@ export function FindingPage() {
             ['Type', fileType(f.mime, f.kind)],
             ['Size', size(f.len)],
             ['Stored In', sourceName(f.source)],
+            ...(f.encoding !== 'plain' ? ([['Encoded As', encodingName[f.encoding]]] as [string, React.ReactNode][]) : []),
             ['Block Time', f.time === null ? 'Unknown' : moment(f.time)],
             [
               'Transaction ID',
@@ -94,6 +108,10 @@ export function FindingPage() {
                   ],
                 ] as [string, React.ReactNode][])
               : []),
+            ...(f.parents.length > 0
+              ? ([[f.parents.length === 1 ? 'Parent' : 'Parents', <Inscriptions key="parents" ids={f.parents} />]] as [string, React.ReactNode][])
+              : []),
+            ...(f.uses.length > 0 ? ([['Loads', <Inscriptions key="uses" ids={f.uses} />]] as [string, React.ReactNode][]) : []),
           ]}
         />
       </Section>

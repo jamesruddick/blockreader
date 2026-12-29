@@ -1,11 +1,9 @@
 //! Rules for putting split content back together.
 
-use std::io::Read;
-
 use bitcoin::hashes::{Hash, sha256};
 use bitcoin::{Transaction, Txid};
 
-use crate::MAX_CONTENT;
+use crate::decode::{self, YENC_START};
 use crate::file::{self, Check, FileType, Header};
 use crate::finding::Encoding;
 use crate::source::{Field, Group, Source, Stream, stream};
@@ -13,30 +11,45 @@ use crate::source::{Field, Group, Source, Stream, stream};
 /// What joined bytes amount to so far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
-    /// Whole. `proven` when a checksum or the file's structure confirms it.
+    /// Whole. `proven` when a checksum or the file's structure confirms it. `start` and `len` are
+    /// in the stored bytes, which `encoding` turns into the content.
     Done {
         start: usize,
         len: usize,
         file: Option<FileType>,
         proven: bool,
+        encoding: Encoding,
     },
     More,
     Broken,
 }
 
-/// Checks data that should start with a length and checksum, or with a file.
+/// Checks data that should start with a length and checksum, a yEnc file, or a file.
 pub fn assess(data: &[u8]) -> Progress {
+    if data.starts_with(YENC_START) {
+        return match decode::yenc(data) {
+            Some(found) if found.complete => {
+                let file = FileType::identify(&found.data);
+                Progress::Done { start: 0, len: found.len, file, proven: found.proven, encoding: Encoding::Yenc }
+            }
+            Some(_) => Progress::More,
+            None => Progress::Broken,
+        };
+    }
     match file::header(data) {
         Some(Header::Verified { len }) => {
             let body = &data[file::HEADER_LEN..file::HEADER_LEN + len];
-            return Progress::Done { start: file::HEADER_LEN, len, file: FileType::identify(body), proven: true };
+            let file = FileType::identify(body);
+            return Progress::Done { start: file::HEADER_LEN, len, file, proven: true, encoding: Encoding::Plain };
         }
         Some(Header::Partial { .. }) => return Progress::More,
         None => {}
     }
     let Some(file) = FileType::identify(data) else { return Progress::Broken };
     match file.check(data) {
-        Check::Complete { len, proven } => Progress::Done { start: 0, len, file: Some(file), proven },
+        Check::Complete { len, proven } => {
+            Progress::Done { start: 0, len, file: Some(file), proven, encoding: Encoding::Plain }
+        }
         Check::Partial => Progress::More,
         Check::Invalid => Progress::Broken,
     }
@@ -151,16 +164,4 @@ pub fn payload(tx: &Transaction) -> Option<(Source, usize, usize)> {
         }
     }
     largest
-}
-
-/// Undoes compression, refusing to grow past the content limit.
-pub fn decompress(data: &[u8], encoding: Encoding) -> Option<Vec<u8>> {
-    let limit = MAX_CONTENT as u64 + 1;
-    let mut out = Vec::new();
-    match encoding {
-        Encoding::Plain => out.extend_from_slice(data),
-        Encoding::Gzip => drop(flate2::read::GzDecoder::new(data).take(limit).read_to_end(&mut out).ok()?),
-        Encoding::Brotli => drop(brotli::Decompressor::new(data, 4096).take(limit).read_to_end(&mut out).ok()?),
-    }
-    (out.len() <= MAX_CONTENT).then_some(out)
 }

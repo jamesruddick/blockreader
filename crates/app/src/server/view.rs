@@ -3,7 +3,7 @@
 use bitcoin::Txid;
 use bitcoin::hashes::Hash;
 use detect::source::Span;
-use detect::{Kind, Level, View};
+use detect::{Encoding, Kind, Level, View};
 use index::{Join, JoinDraft, Method, Row, Status};
 use notes::Entry;
 use serde::Serialize;
@@ -46,7 +46,13 @@ pub struct FindingView {
     pub len: u32,
     pub reason: String,
     pub preview: String,
+    /// How the content was stored, when it had to be decompressed or decoded.
+    pub encoding: Encoding,
+    /// The inscription whose content this one shows.
     pub link: Option<String>,
+    pub parents: Vec<String>,
+    /// Inscriptions this one loads.
+    pub uses: Vec<String>,
     pub picture: bool,
     pub time: Option<u32>,
     pub joined: Option<JoinLink>,
@@ -136,7 +142,10 @@ pub fn finding(app: &App, row: Row) -> Result<FindingView> {
         len: row.len,
         reason: row.reason,
         preview: row.preview,
-        link: row.link,
+        encoding: row.encoding,
+        link: row.links.delegate,
+        parents: row.links.parents,
+        uses: row.links.uses,
         time: block.map(|b| b.time),
         joined,
         note,

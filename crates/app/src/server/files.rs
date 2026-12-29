@@ -17,6 +17,8 @@ use crate::state::App;
 const TEXT_PART: usize = 64 * 1024;
 /// Nothing from the chain may load or run anything, even if opened on its own.
 const LOCKED: &str = "default-src 'none'; sandbox";
+/// An SVG may use its own styles and embedded pictures, and nothing else.
+const PICTURE: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 
 struct Content {
     data: Vec<u8>,
@@ -78,36 +80,29 @@ pub fn attachment(data: Vec<u8>, disposition: &str) -> Response {
     (headers, Body::from(data)).into_response()
 }
 
-fn picture(data: Vec<u8>, mime: &'static str) -> Response {
-    let headers = [(CONTENT_TYPE, mime), (CONTENT_SECURITY_POLICY, LOCKED), (CACHE_CONTROL, "private, max-age=3600")];
-    (headers, Body::from(data)).into_response()
-}
-
-fn read_image(app: &Arc<App>, id: &str) -> Result<Vec<u8>> {
-    let data = read(app, id)?.data;
-    if data.len() > MAX_IMAGE as usize {
-        return Err(ApiError::invalid("This image is too large to show. You can still download it."));
+/// The type an image is sent as: what its bytes say, or SVG when its type says so and it reads as text.
+fn picture_type(mime: Option<&str>, data: &[u8]) -> Option<&'static str> {
+    if let Some(file) = detect::file::FileType::identify(data).filter(|f| f.kind() == detect::Kind::Image) {
+        return Some(file.mime());
     }
-    Ok(data)
-}
-
-const NOT_SHOWN: &str = "This image cannot be shown. You can still download it.";
-
-pub async fn preview(State(server): State<Server>, Path(id): Path<String>) -> Result<Response> {
-    let small = server
-        .run(move |app| detect::image::preview(&read_image(app, &id)?).ok_or_else(|| ApiError::invalid(NOT_SHOWN)))
-        .await?;
-    Ok(picture(small, "image/png"))
+    let svg = mime.and_then(|m| m.split(';').next()).is_some_and(|m| m.trim().eq_ignore_ascii_case("image/svg+xml"));
+    (svg && std::str::from_utf8(data).is_ok()).then_some("image/svg+xml")
 }
 
 pub async fn image(State(server): State<Server>, Path(id): Path<String>) -> Result<Response> {
     let (data, mime) = server
         .run(move |app| {
-            // Decode it here first, so nothing that breaks a decoder reaches the browser.
-            detect::image::shown(read_image(app, &id)?).ok_or_else(|| ApiError::invalid(NOT_SHOWN))
+            let content = read(app, &id)?;
+            if content.data.len() > MAX_IMAGE as usize {
+                return Err(ApiError::invalid("This image is too large to show. You can still download it."));
+            }
+            let mime = picture_type(content.mime.as_deref(), &content.data)
+                .ok_or_else(|| ApiError::invalid("This image cannot be shown. You can still download it."))?;
+            Ok((content.data, mime))
         })
         .await?;
-    Ok(picture(data, mime))
+    let headers = [(CONTENT_TYPE, mime), (CONTENT_SECURITY_POLICY, PICTURE), (CACHE_CONTROL, "private, max-age=3600")];
+    Ok((headers, Body::from(data)).into_response())
 }
 
 #[derive(Deserialize)]

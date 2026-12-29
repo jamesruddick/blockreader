@@ -61,7 +61,6 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/text/{id}", get(files::text))
         .route("/files/{id}", get(files::download))
         .route("/images/{id}", get(files::image))
-        .route("/images/{id}/preview", get(files::preview))
         .route("/blocks/{id}", get(blocks::block))
         .route("/blocks/{hash}/tx/{n}", get(blocks::transaction))
         .route("/blocks/{hash}/tx/{n}/raw", get(blocks::raw))

@@ -76,7 +76,7 @@ sudo chown -R 1000:1000 data
 
 ## Run It Without Docker
 
-Build it from this folder with a current stable [Rust](https://rustup.rs), [Node](https://nodejs.org) 24 or newer, [pnpm](https://pnpm.io), and [dav1d](https://code.videolan.org/videolan/dav1d) with `pkg-config` (`brew install dav1d pkgconf`, or `apt install libdav1d-dev pkg-config`), then run it:
+Build it from this folder with a current stable [Rust](https://rustup.rs), [Node](https://nodejs.org) 24 or newer, and [pnpm](https://pnpm.io), then run it:
 
 ```bash
 pnpm --dir web install
@@ -138,7 +138,7 @@ Items that were put back together are **Verified** when a checksum or the file's
 
 This project ships no blockchain content. The blockchain is public and permanent, and it contains malicious code and reportedly some illegal material. You are responsible for what your own copy contains.
 
-BlockReader shows chain text only as plain text, blurs images until you tap them unless you choose otherwise in Settings, and never opens or runs files it finds. Take care with anything you download.
+BlockReader shows chain text only as plain text, shows images in full, and never opens or runs files it finds. The blockchain can hold disturbing pictures. Take care with anything you download.
 
 ## Contributing
 

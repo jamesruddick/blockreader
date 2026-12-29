@@ -11,7 +11,6 @@ import { Filters, levelsOf } from '@/components/filters';
 import { FindingRow } from '@/components/finding-row';
 import { ItemList } from '@/components/item-list';
 import { PageTitle } from '@/components/page';
-import { PreviewNotice } from '@/components/picture';
 import { ScanProgress } from '@/components/scan-progress';
 import { Select } from '@/components/select';
 import { Empty } from '@/components/state';
@@ -75,7 +74,6 @@ export function FindingsPage({ view }: { view: View }) {
         <ExportLinks label="Export List" query={{ view, ...filters }} />
       </PageTitle>
       <ScanProgress />
-      <PreviewNotice />
       <DensityStrip
         view={view}
         level={params.get('level')}

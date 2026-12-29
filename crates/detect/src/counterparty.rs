@@ -3,6 +3,7 @@ use bitcoin::hashes::Hash;
 use bitcoin::opcodes::all::{OP_CHECKMULTISIG, OP_CHECKSIG, OP_PUSHNUM_1};
 
 use crate::arc4::arc4;
+use crate::decode;
 use crate::file::FileType;
 use crate::source::{Field, Group, Source, Span, Stream, pushes, stream};
 
@@ -37,6 +38,7 @@ pub fn message(tx: &Transaction) -> Option<Stream> {
     let key = key(tx)?;
     let mut data = Vec::new();
     let mut spans = Vec::new();
+    let mut unscrambled = false;
     for (i, output) in tx.output.iter().enumerate() {
         let raw = output.script_pubkey.as_bytes();
         let field = Field::Output(i as u32);
@@ -57,9 +59,14 @@ pub fn message(tx: &Transaction) -> Option<Stream> {
                 [first, second, _] => [&first[1..first.len() - 1], &second[1..second.len() - 1]].concat(),
                 _ => Vec::new(),
             };
-            // Before scrambling was introduced, the second of two keys held the data as it was.
+            // Before scrambling was introduced, the second of two keys held the data as it was. Only
+            // the first of those keys carries the marker: later ones hold a length byte and data.
             counted(&key, &joined).or_else(|| match keys.as_slice() {
-                [_, second] if second.get(1..9) == Some(PREFIX) => counted(&key, second),
+                [_, second] if second.get(1..9) == Some(PREFIX) => {
+                    unscrambled = true;
+                    counted(&key, second)
+                }
+                [_, second] if unscrambled => second.get(1..=second[0] as usize).map(<[u8]>::to_vec),
                 _ => None,
             })
         } else {
@@ -114,29 +121,6 @@ pub fn mentions_stamp(data: &[u8]) -> bool {
     find_stamp(data).is_some()
 }
 
-fn base64(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len() * 3 / 4);
-    let (mut bits, mut count) = (0u32, 0);
-    for byte in data {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' | b'-' => 62,
-            b'/' | b'_' => 63,
-            b'\r' | b'\n' => continue,
-            _ => break,
-        };
-        bits = bits << 6 | u32::from(value);
-        count += 6;
-        if count >= 8 {
-            count -= 8;
-            out.push((bits >> count) as u8);
-        }
-    }
-    out
-}
-
 /// The older stamp format: an image as Base64 in an asset description.
 pub fn stamp_image(tx: &Transaction) -> Option<Stream> {
     let message = message(tx)?;
@@ -145,7 +129,7 @@ pub fn stamp_image(tx: &Transaction) -> Option<Stream> {
     if let Some(at) = text.windows(marker.len()).take(100).position(|w| w == marker) {
         text = &text[at + marker.len()..];
     }
-    let image = base64(text);
+    let image = decode::base64(text);
     (image.len() >= 8).then(|| Stream::decoded(image, message.spans))
 }
 

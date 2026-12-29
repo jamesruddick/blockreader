@@ -2,7 +2,8 @@ export type Level = 'clear' | 'possible' | 'repeated' | 'raw';
 export type View = 'discoveries' | 'inscriptions' | 'stamps';
 export type Kind = 'text' | 'image' | 'document' | 'archive' | 'media' | 'web' | 'token' | 'data' | 'key' | 'mnemonic';
 export type JoinStatus = 'verified' | 'likely' | 'incomplete';
-export type JoinMethod = 'same-transaction' | 'checksum' | 'list' | 'spending' | 'linked-text';
+export type JoinMethod = 'same-transaction' | 'checksum' | 'list' | 'spending' | 'linked-text' | 'thread' | 'series' | 'siblings';
+export type Encoding = 'plain' | 'gzip' | 'brotli' | 'base64' | 'yenc';
 export type Verdict = 'real' | 'not';
 
 export interface Page<T> {
@@ -100,7 +101,12 @@ export interface Finding {
   len: number;
   reason: string;
   preview: string;
+  encoding: Encoding;
+  /** The inscription whose content this one shows. */
   link: string | null;
+  parents: string[];
+  /** Inscriptions this one loads. */
+  uses: string[];
   picture: boolean;
   time: number | null;
   joined: Joined | null;

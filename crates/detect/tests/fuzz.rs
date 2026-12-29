@@ -5,7 +5,7 @@ use bitcoin::script::Builder;
 use bitcoin::{ScriptBuf, Transaction};
 use detect::file::{self, FileType};
 use detect::testing::*;
-use detect::{Encoding, join, scan_tx, stream, text};
+use detect::{Encoding, decode, join, scan_tx, stream, text};
 use image::ImageFormat;
 
 fn rounds(default: usize) -> usize {
@@ -42,7 +42,7 @@ fn exercise(tx: &Transaction) {
             let field = span.field.bytes(tx).unwrap();
             assert!((span.start + span.len) as usize <= field.len());
         }
-        join::decompress(&stream.data, Encoding::Brotli);
+        decode::content(&stream.data, Encoding::Brotli);
     }
     if let Some((source, start, len)) = join::payload(tx) {
         assert!(stream(tx, source).unwrap().data.len() >= start + len);
@@ -73,7 +73,6 @@ fn files_never_crash() {
         file::find(&data);
         file::header(&data);
         join::assess(&data);
-        detect::image::preview(&data);
         text::runs(&data, 4).iter().for_each(|r| {
             text::judge(&String::from_utf8_lossy(&data[r.start..r.start + r.len]), true);
         });

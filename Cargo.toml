@@ -19,12 +19,9 @@ axum = "0.8"
 bitcoin = { version = "0.32", default-features = false, features = ["std", "secp-recovery"] }
 brotli = "9"
 clap = { version = "4.6", features = ["derive", "env"] }
-dav1d = "0.11"
 flate2 = "1.2"
 fs4 = "1.1"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "avif-native"] }
-mp4parse = "0.17"
-resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 rayon = "1.12"
 rusqlite = { version = "0.44", features = ["bundled", "backup", "fallible_uint"] }
 rust-embed = "8.14"

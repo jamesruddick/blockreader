@@ -1,6 +1,6 @@
 /// Raise when the tables change. An older index is rebuilt, since it can always be scanned again.
-pub const INDEX_VERSION: i64 = 1;
-pub const PREVIEWS_VERSION: i64 = 1;
+pub const INDEX_VERSION: i64 = 2;
+pub const PREVIEWS_VERSION: i64 = 2;
 
 /// Indexes added since the first release. An existing index gets them without being rebuilt.
 pub const INDEX_ADDED: &str = "
@@ -67,6 +67,7 @@ CREATE TABLE joins (
     mime TEXT,
     start INTEGER NOT NULL,
     len INTEGER NOT NULL,
+    encoding INTEGER NOT NULL,
     preview TEXT NOT NULL
 );
 CREATE INDEX joins_hash ON joins (hash);
@@ -96,6 +97,14 @@ CREATE TABLE open_joins (
 );
 CREATE INDEX open_joins_tail ON open_joins (tail);
 CREATE INDEX open_joins_root ON open_joins (root);
+
+-- Candidates by the transactions they spend, so pieces sent side by side can find each other.
+CREATE TABLE siblings (parent8 INTEGER NOT NULL, id INTEGER NOT NULL);
+CREATE INDEX siblings_parent ON siblings (parent8);
+
+-- Coinbase messages by the pool tag beside them, to follow a pool's messages from block to block.
+CREATE TABLE series (tag INTEGER NOT NULL, id INTEGER NOT NULL);
+CREATE INDEX series_tag ON series (tag, id);
 ";
 
 pub const PREVIEWS: &str = "

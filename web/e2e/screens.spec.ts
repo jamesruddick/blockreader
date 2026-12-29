@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { answerPreviews, findingIn, scanned } from './helpers';
+import { findingIn, scanned } from './helpers';
 
 const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -38,7 +38,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test(`every page fits and is accessible in the ${colorScheme} theme`, async ({ page }) => {
     test.setTimeout(180_000);
     await page.emulateMedia({ colorScheme });
-    await answerPreviews(page);
     for (const path of paths) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -55,7 +54,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
 }
 
 test('controls are large enough to tap', async ({ page }) => {
-  await answerPreviews(page);
   for (const path of paths) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -71,21 +69,16 @@ test('controls are large enough to tap', async ({ page }) => {
   }
 });
 
-test('the first visit explains previews without shifting or errors', async ({ page }) => {
+test('images are shown in full without errors', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => m.text().includes('Content Security Policy') && errors.push(m.text()));
-  const previews: string[] = [];
-  page.on('request', r => r.url().includes('/api/images/') && previews.push(r.url()));
+  const images: string[] = [];
+  page.on('request', r => r.url().includes('/api/images/') && images.push(r.url()));
   await page.goto('/inscriptions');
-  await expect(page.getByText('Images stay blurred until you tap them')).toBeVisible();
   await expect(page.getByRole('listitem').first()).toBeVisible();
-  expect(previews).toEqual([]);
-  await page.getByRole('button', { name: 'Show Blurred Previews' }).click();
-  await expect.poll(() => previews.length).toBeGreaterThan(0);
-  expect(previews.every(u => u.endsWith('/preview'))).toBe(true);
-  await page.reload();
-  await expect(page.getByText('Images stay blurred until you tap them')).toHaveCount(0);
+  await expect.poll(() => images.length).toBeGreaterThan(0);
+  expect(images.every(u => /\/api\/images\/\w+$/.test(u))).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -93,7 +86,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test(`the menu fits and is accessible in the ${colorScheme} theme`, async ({ page, viewport }) => {
     test.skip(viewport!.width >= 1024, 'Wide screens show the sidebar');
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-    await answerPreviews(page);
     await page.goto('/notes');
     await page.getByRole('button', { name: 'Menu' }).click();
     const menu = page.getByRole('dialog', { name: 'Menu' });

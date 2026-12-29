@@ -74,7 +74,7 @@ blockreader/
 └── fixtures/                  small test blocks and made-up split files
 ```
 
-**Suggested Rust crates:** `bitcoin` (parsing), `rayon` (parallel work), `rusqlite` (index), `axum` and `tokio` (server), `clap` (command line), `serde` (JSON), `flate2` and `brotli` (compressed data), `image` (blurred previews), `rust-embed` (bundling the page).
+**Suggested Rust crates:** `bitcoin` (parsing), `rayon` (parallel work), `rusqlite` (index), `axum` and `tokio` (server), `clap` (command line), `serde` (JSON), `flate2` and `brotli` (compressed data), `rust-embed` (bundling the page).
 
 ## Reading the block files
 
@@ -109,7 +109,8 @@ There are tens of millions of them, so they need their own handling:
 
 - Read the content type and body from the witness envelope, including bodies split over several pushes.
 - Handle several inscriptions in one transaction, and decompress Brotli and Gzip bodies.
-- If an inscription points to another one for its content, show the link.
+- If an inscription points to another one for its content, show the link. Also show its parents and the inscriptions it loads.
+- Use the title from its metadata or markup as the preview when it has no text of its own.
 - Give them their own **Inscriptions** filter, separate from Discoveries, so they don't bury the older hidden messages.
 - Mark routine token records, such as BRC-20 JSON, as **Repeated**.
 - Store only the type, size, location and a short text preview in the index. Read the full content from the block files when opened.
@@ -120,7 +121,7 @@ This data looks like random bytes, but it is only scrambled. The key is public: 
 
 - Unscramble candidate data with ARC4, and accept it only if the `CNTRPRTY` marker is found. Its position depends on the format.
 - Read Stamps images from both formats: older ones in fake public keys, newer ones in P2WSH outputs.
-- Put them in their own **Stamps** filter, with routine token records marked **Repeated**.
+- Put Stamps in their own **Stamps** filter, with routine token records marked **Repeated**. Other Counterparty records, such as broadcasts, go to Discoveries.
 - Build this from the published specifications, and test against known examples.
 
 ## Deciding what is real
@@ -137,6 +138,9 @@ Evidence to score:
 - Printable or valid UTF-8 text, its length, and whether it contains real words
 - File signatures: PNG, JPEG, GIF, WebP, PDF, ZIP, Gzip, 7-Zip
 - Whether the file validates, such as PNG checksums and end markers
+- Data that is encoded or compressed, such as Base64, yEnc, Gzip and Brotli, judged by what it holds once decoded
+- Words that read like a real language, so made-up words are not marked Clear
+- Signed messages whose signature checks out, and PGP messages
 - "Public keys" that are not valid points on the curve, so cannot be real keys
 - Private keys as 64 hex digits or as WIF, whose checksum proves them, and BIP39 mnemonic phrases of 12, 15, 18, 21 or 24 words in any of the published BIP39 languages, with or without a passphrase after them. Only a phrase whose checksum matches is marked, and it is Clear, since prose can hold a run of common words. A WIF key is Clear, as its checksum proves it. A hex key has no checksum and could as well be a transaction ID, so it is only Possible and never hides the message around it.
 - The same text appearing in 25 or more blocks, which moves it to Repeated. Keep running counts, and move earlier copies too.
@@ -153,7 +157,9 @@ Try these methods in order:
 2. **Length and checksum header:** some uploads start with a 4-byte length and a 4-byte CRC32. A match is strong proof.
 3. **Lists of pieces:** a message may list transaction IDs. Fetch and join them in the listed order.
 4. **Spending links:** if a file ends early, check whether a transaction that spends from it holds the next piece. This works across blocks.
-5. **Linked text:** join readable text from transactions that spend from one another.
+5. **Linked text:** join readable text from transactions that spend from one another. Separate messages from the same sender are shown together as a **thread**.
+6. **Side by side:** pieces sent at the same time often spend outputs of the same parent transaction.
+7. **Coinbase series:** messages a mining pool puts in its coinbases over about two weeks are shown together as a **series**.
 
 | Result | When to use it |
 |---|---|
@@ -279,8 +285,7 @@ Also pause if the disk itself has less than 10 GB free.
 | `GET /api/blocks/:hash/tx/:n/fields/:field?offset=` | Part of a large field |
 | `GET /api/joined/:contentHash` | Joined item and its pieces |
 | `GET /api/files/:id` | File download |
-| `GET /api/images/:id/preview` | Small blurred preview |
-| `GET /api/images/:id` | Full image, requested only after a tap unless whole images are chosen |
+| `GET /api/images/:id` | The image, shown in full |
 | `GET /api/new?since=` | New clear findings since a block height |
 | `GET`, `POST`, `PATCH`, `DELETE /api/notes` | Bookmarks and notes |
 | `PUT /api/corrections` | Set or clear a correction |
@@ -297,10 +302,8 @@ The blockchain contains malicious code and reportedly some illegal material, so 
 - Show all chain text as plain text. Never insert it as HTML or run it.
 - Show text written in Markdown with its formatting, built from page elements and never from HTML. Links stay plain text, images are never loaded, and a switch shows the text as written.
 - Isolate text direction and mark invisible characters, which can disguise what a message says. Never turn links in chain text into clickable ones.
-- Show images as blurred previews. Make the preview on the server from a very small copy, so the full image never reaches the browser until it is tapped.
-- Warn on first use that blurred images can still be recognizable. Offer a setting that turns previews off, and one that shows whole images without a tap, for each browser.
-- Limit image dimensions, memory and decoding time, since images can be built to crash software.
-- Preview only PNG, JPEG, GIF and WebP. Everything else, including SVG and HTML, is download only.
+- Show images in full, straight from the stored bytes, with their own locked-down Content Security Policy. The server does not decode them.
+- Show PNG, JPEG, GIF, WebP, AVIF and SVG. SVG is only ever loaded as an image, where nothing in it can run or load. HTML and everything else is download only.
 - Never open or execute extracted files. Limit decompressed size.
 - Send a strict Content Security Policy and `X-Content-Type-Options: nosniff`.
 - Accept only `localhost`, IP addresses and names listed in `ALLOWED_HOSTS` in the `Host` header. This stops other websites from reaching the app.
@@ -379,7 +382,7 @@ Everything in this document is built together as one complete release. There are
 
 - [ ] All test messages, files, inscriptions, Counterparty records and Stamps are found
 - [ ] Random data is not marked Clear
-- [ ] All five joining methods work. A test image split across three blocks is rebuilt byte for byte, including when the last piece arrives later
+- [ ] All joining methods work. A test image split across three blocks is rebuilt byte for byte, including when the last piece arrives later
 
 **Storage**
 
@@ -391,7 +394,7 @@ Everything in this document is built together as one complete release. There are
 
 - [ ] Discoveries, Inscriptions, Stamps, Block, Search, Joined item, What's new, Notes, History and Settings all work
 - [ ] It works from 320 px up, in both themes, by touch and keyboard
-- [ ] Images stay blurred until tapped, unless whole images are chosen in Settings
+- [ ] Images are shown in full
 - [ ] Findings can be exported
 
 **Running**
@@ -441,7 +444,7 @@ Everything in this document is built together as one complete release. There are
 | How it runs | Docker container, or the same program on its own |
 | Storage | Internal SSD, index up to 100 GB unless raised |
 | When the limit is reached | Pause and ask |
-| Images | Blurred previews |
+| Images | Shown in full |
 | Minimum screen width | 320 px, nothing narrower |
 | Alerts | Inside the page only |
 | Extras | Bookmarks and notes, corrections, What's new, export |

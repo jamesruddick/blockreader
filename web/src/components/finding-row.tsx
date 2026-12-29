@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Link } from 'react-router';
 import type { Finding, Joined } from '@/api/types';
-import { count, day, fileType, kindName, methodName, size, sourceName } from '@/lib/format';
+import { count, day, fileType, isGathered, joinLabel, kindName, methodName, size, sourceName } from '@/lib/format';
 import { LevelBadge, StatusBadge } from './badge';
 import { ChainText } from './chain-text';
 import { Icon } from './icon';
@@ -11,6 +11,10 @@ const isArt = (finding: Finding) => finding.reason.includes('drawing');
 
 /** What something is, for items that have no text to show. */
 const describe = (item: { mime: string | null; kind: Finding['kind']; len: number }) => `${fileType(item.mime, item.kind)}, ${size(item.len)}`;
+
+/** A piece of a rebuilt file says what it belongs to, since it means little alone. */
+const pieceOf = (f: Finding) =>
+  f.joined && f.kind === 'data' && !isGathered(f.joined.method) ? `Piece of a ${fileType(f.joined.mime, f.joined.kind)}, ${size(f.len)}` : null;
 
 export const FindingRow = memo(function FindingRow({ finding: f }: { finding: Finding }) {
   const dim = f.level === 'repeated' || f.level === 'raw';
@@ -29,7 +33,7 @@ export const FindingRow = memo(function FindingRow({ finding: f }: { finding: Fi
               <ChainText text={f.preview} />
             </p>
           ) : (
-            <p className="text-lg group-hover:underline">{describe(f)}</p>
+            <p className="text-lg group-hover:underline">{pieceOf(f) ?? describe(f)}</p>
           )}
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-faint">
@@ -42,7 +46,7 @@ export const FindingRow = memo(function FindingRow({ finding: f }: { finding: Fi
           {f.joined && (
             <Link to={`/joined/${f.joined.hash}`} className="tap gap-1 text-ink">
               <Icon name="link" className="size-4" />
-              Joined Item
+              {joinLabel(f.joined.method)}
             </Link>
           )}
           {f.note?.bookmarked && (

@@ -1,29 +1,28 @@
 //! Decides what in a transaction is a message or a file, and why.
 
 pub mod arc4;
-mod avif;
 mod counterparty;
+pub mod decode;
 pub mod file;
 pub mod finding;
-pub mod image;
 pub mod join;
 pub mod keys;
 mod markers;
 mod ordinals;
 mod scan;
+mod signed;
 pub mod source;
-mod svg;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod text;
 mod words;
 
-pub use finding::{Encoding, Finding, Kind, Level, Reason, View};
+pub use finding::{Encoding, Finding, Kind, Level, Links, Reason, View};
 pub use scan::{Candidate, TxScan, scan_tx};
 pub use source::{Field, Group, Source, Stream, stream};
 
 /// Raise this whenever a change to the rules can change results, so the page can offer a rescan.
-pub const DETECTOR_VERSION: u32 = 6;
+pub const DETECTOR_VERSION: u32 = 7;
 
 /// Longest text kept in the index for one finding.
 pub const PREVIEW_CHARS: usize = 200;

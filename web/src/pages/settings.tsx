@@ -13,7 +13,6 @@ import { StorageChoice } from '@/components/storage-choice';
 import { say } from '@/components/toast';
 import { useAction } from '@/components/use-action';
 import { count, size } from '@/lib/format';
-import { choosePreviews, usePreviewChoice } from '@/lib/settings';
 
 const STAGES: Record<Status['stage'], string> = {
   starting: 'Starting',
@@ -49,29 +48,6 @@ function Rows({ items }: { items: [string, string][] }) {
         </div>
       ))}
     </dl>
-  );
-}
-
-const PREVIEWS = [
-  ['on', 'Blurred Previews'],
-  ['images', 'Show Images'],
-  ['off', 'No Previews'],
-] as const;
-
-function Previews() {
-  const choice = usePreviewChoice();
-  return (
-    <Topic
-      title="Image Previews"
-      intro="Images are blurred until you tap them, unless you choose to show them. A blurred image can still be recognizable, so previews can be turned off for this browser.">
-      <div className="flex max-w-md gap-1 rounded-lg bg-shade p-1 max-sm:flex-col">
-        {PREVIEWS.map(([value, name]) => (
-          <Button key={value} look="choice" className="flex-auto" aria-pressed={choice === value} onClick={() => choosePreviews(value)}>
-            {name}
-          </Button>
-        ))}
-      </div>
-    </Topic>
   );
 }
 
@@ -162,7 +138,6 @@ export function SettingsPage() {
           </p>
         </div>
       </section>
-      <Previews />
       {status ? (
         <>
           <Scan status={status} />

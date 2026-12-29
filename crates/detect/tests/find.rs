@@ -1,5 +1,6 @@
 //! Every place data hides in, checked with made-up examples.
 
+use bitcoin::hashes::Hash;
 use bitcoin::script::Builder;
 use bitcoin::{NetworkKind, PrivateKey, ScriptBuf, Transaction};
 use detect::file::{Check, FileType};
@@ -193,7 +194,8 @@ fn files_are_rebuilt_byte_for_byte() {
         (encoded(&picture, ImageFormat::WebP), "image/webp"),
         (AVIF.to_vec(), "image/avif"),
         (pdf("Made up"), "application/pdf"),
-        (gzip(&picture.clone().into_raw()), "application/gzip"),
+        // A compressed file is named by what is inside it.
+        (gzip(&encoded(&picture, ImageFormat::Png)), "image/png"),
     ];
     for (file, mime) in files {
         for outputs in [in_addresses(&file), in_script_hashes(&file), in_keys(&file)] {
@@ -290,7 +292,7 @@ fn delegates_link_to_the_other_inscription() {
     let id = [&other[..], &[2]].concat();
     let script = envelope(Builder::new(), "", &[(11, id)], b"");
     let found = only(&reveal(tx(&[(some_txid(3), 0)], vec![change(2)]), script));
-    assert_eq!((found.reason, found.link), (Reason::Delegate, Some(format!("{other}i2"))));
+    assert_eq!((found.reason, found.links.delegate), (Reason::Delegate, Some(format!("{other}i2"))));
 }
 
 #[test]
@@ -300,7 +302,7 @@ fn counterparty_records() {
     let broadcast = [&[30u8][..], &[0x55; 16], b"The weather in the capital is sunny today"].concat();
     for outputs in [vec![counterparty_return(input, &send)], counterparty_multisig(input, &send)] {
         let found = only(&tx(&[(input, 0)], [outputs, vec![change(1)]].concat()));
-        assert_eq!((found.view, found.level, found.reason), (View::Stamps, Level::Repeated, Reason::Counterparty));
+        assert_eq!((found.view, found.level, found.reason), (View::Discoveries, Level::Repeated, Reason::Counterparty));
         assert_eq!(found.preview, "Send");
     }
     for outputs in [vec![counterparty_return(input, &broadcast)], counterparty_multisig(input, &broadcast)] {
@@ -411,20 +413,10 @@ fn random_data_is_never_clear() {
 fn compression_bombs_are_refused() {
     let bomb = brotli(&vec![0; 80 * 1024 * 1024]);
     assert!(bomb.len() < 1000);
-    assert!(detect::join::decompress(&bomb, Encoding::Brotli).is_none());
+    assert!(detect::decode::content(&bomb, Encoding::Brotli).is_none());
     let bomb = gzip(&vec![0; 80 * 1024 * 1024]);
-    assert!(detect::join::decompress(&bomb, Encoding::Gzip).is_none());
+    assert!(detect::decode::content(&bomb, Encoding::Gzip).is_none());
     assert_eq!(FileType::Gzip.check(&bomb), Check::Invalid);
-}
-
-#[test]
-fn oversized_images_are_refused() {
-    let mut file = png(8, 1);
-    file[16..24].copy_from_slice(&[0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF]);
-    let crc = detect::file::crc32(&file[12..29]).to_be_bytes();
-    file[29..33].copy_from_slice(&crc);
-    assert!(!detect::image::decodes(&file));
-    assert!(detect::image::preview(&file).is_none());
 }
 
 #[test]
@@ -432,27 +424,6 @@ fn avif_is_shown() {
     assert_eq!(FileType::identify(AVIF), Some(FileType::Avif));
     assert_eq!(FileType::Avif.check(AVIF), Check::Complete { len: AVIF.len(), proven: true });
     assert_eq!(FileType::Avif.check(&AVIF[..AVIF.len() - 1]), Check::Partial);
-    assert_eq!(detect::image::shown(AVIF.to_vec()), Some((AVIF.to_vec(), "image/avif")));
-    assert!(detect::image::preview(AVIF).is_some());
-}
-
-#[test]
-fn svg_is_drawn_as_png() {
-    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="20">
-        <script>alert(1)</script><image xlink:href="/etc/hosts" width="40" height="20"/><rect width="40" height="20" fill="red"/></svg>"#;
-    let (png, mime) = detect::image::shown(svg.to_vec()).unwrap();
-    let drawn = image::load_from_memory(&png).unwrap().to_rgba8();
-    assert_eq!((mime, drawn.dimensions()), ("image/png", (1200, 600)));
-    assert_eq!(drawn.get_pixel(600, 300).0, [255, 0, 0, 255]);
-    assert!(detect::image::preview(svg).is_some());
-    assert!(detect::image::shown(b"<p>Not a picture</p>".to_vec()).is_none());
-}
-
-#[test]
-fn previews_are_tiny() {
-    let small = detect::image::preview(&png(300, 1)).unwrap();
-    let decoded = image::load_from_memory(&small).unwrap();
-    assert!(decoded.width() <= 20 && decoded.height() <= 20);
 }
 
 #[test]
@@ -463,4 +434,171 @@ fn listed_transactions() {
     assert_eq!(txids(text.as_bytes(), 100), ids[1..]);
     assert_eq!(txids(text.as_bytes(), 2), ids[1..3]);
     assert!(txids(b"nothing here", 10).is_empty());
+}
+
+fn real_tx(bytes: &[u8]) -> Transaction {
+    bitcoin::consensus::deserialize(bytes).unwrap()
+}
+
+#[test]
+fn early_counterparty_messages_are_read_whole() {
+    // Block 290,715: only the first of three keys carries the marker.
+    let tx = real_tx(include_bytes!("data/counterparty-broadcast.tx"));
+    let found = only(&tx);
+    assert_eq!((found.view, found.source, found.level), (View::Discoveries, Source::Counterparty, Level::Clear));
+    assert!(found.preview.contains("GOLD/USD PRICE source: www.quandl.com London Fixing"), "{}", found.preview);
+}
+
+#[test]
+fn yenc_files_are_decoded_and_joined_across_siblings() {
+    // Blocks 123,573 and 123,571 hold the start and end of one yEnc file, sent side by side.
+    let start = real_tx(include_bytes!("data/yenc-start.tx"));
+    let end = real_tx(include_bytes!("data/yenc-end.tx"));
+    assert_eq!(start.input[0].previous_output.txid, end.input[0].previous_output.txid);
+
+    let scan = scan_tx(&start);
+    let found = scan.findings.iter().find(|f| f.encoding == Encoding::Yenc).expect("a yEnc finding");
+    assert_eq!(
+        (found.mime.as_deref(), found.level, found.reason),
+        (Some("image/jpeg"), Level::Possible, Reason::FilePartial)
+    );
+    let (source, at, len) = scan.candidate.unwrap().open[0];
+
+    let head = &stream(&start, source).unwrap().data[at as usize..(at + len) as usize];
+    let data = [head, &stream(&end, source).unwrap().data].concat();
+    let detect::join::Progress::Done { start, len, proven, encoding, .. } = detect::join::assess(&data) else {
+        panic!("the two halves should make a whole file");
+    };
+    assert!(proven);
+    let picture = detect::decode::content(&data[start..start + len], encoding).unwrap();
+    assert_eq!((picture.len(), FileType::identify(&picture)), (8776, Some(FileType::Jpeg)));
+}
+
+#[test]
+fn made_up_words_are_not_clear() {
+    let gibberish = b"Qzyfuaqc pkiriy ugwoobq arcgre pzd. Thxenyseh wwoecov mnye vmnan tojfhx.";
+    let found = only(&with_change(vec![op_return(gibberish)]));
+    assert_ne!(found.level, Level::Clear);
+    for real in ["Benedictus Sanguis eius pretiosissimus.", "Wszystkiego najlepszego z okazji urodzin kochanie"] {
+        let found = only(&with_change(vec![op_return(real.as_bytes())]));
+        assert_eq!(found.level, Level::Clear, "{real}");
+    }
+}
+
+#[test]
+fn protocol_markers_cover_the_text_after_them() {
+    let open_assets = [&b"OA\x01\x00\x01\x05\x1a"[..], b"u=https://cpr.sm/ydCka1rgUw"].concat();
+    let found = only(&with_change(vec![op_return(&open_assets)]));
+    assert_eq!((found.level, found.reason), (Level::Repeated, Reason::Marker));
+}
+
+#[test]
+fn templates_with_new_numbers_count_as_the_same_text() {
+    let key = |t: &str| detect::text::key(t);
+    assert_eq!(key("`X https://xcpets.fun/t/399569.json"), key("`X https://xcpets.fun/t/399570.json"));
+    assert_eq!(key("tx 0123456789abcdef0123 done"), key("tx fedcba9876543210ffff done"));
+    assert_ne!(key("Happy birthday Anna"), key("Happy birthday Ben"));
+}
+
+#[test]
+fn base64_is_decoded() {
+    // A post whose words are Base64 JSON behind a service's tag.
+    let post =
+        format!("pwb1:post:{}", base64(br#"{"v":1,"text":"Happy Christmas \nMay your days be merry and bright"}"#));
+    let found = only(&with_change(vec![op_return(post.as_bytes())]));
+    assert_eq!((found.encoding, found.level), (Encoding::Base64, Level::Clear));
+    assert!(found.preview.starts_with("Happy Christmas"), "{}", found.preview);
+
+    // The same post sent again as plain text in the next output is not shown twice.
+    let words = "Happy Christmas to everyone reading the chain tonight";
+    let post = format!("pwb1:post:{}", base64(format!(r#"{{"v":1,"text":"{words}","lang":"en"}}"#).as_bytes()));
+    let copy = format!("pwm1:m:{words}");
+    let found = only(&with_change(vec![op_return(post.as_bytes()), op_return(copy.as_bytes())]));
+    assert_eq!((found.encoding, found.preview.as_str()), (Encoding::Base64, words));
+
+    // A picture written into markup as a data address.
+    let picture = png(8, 5);
+    let markup = format!(r#"<img src="data:image/png;base64,{}">"#, base64(&picture));
+    let tx = with_change(in_addresses(markup.as_bytes()));
+    let found = only(&tx);
+    assert_eq!(
+        (found.encoding, found.mime.as_deref(), found.level),
+        (Encoding::Base64, Some("image/png"), Level::Clear)
+    );
+    assert_eq!(detect::decode::content(&bytes(&tx, &found)[..found.len as usize], found.encoding), Some(picture));
+}
+
+#[test]
+fn compressed_files_are_judged_by_what_they_hold() {
+    let text = b"Compressed so it would fit, but these are still words worth reading.";
+    let found = only(&with_change(in_addresses(&gzip(text))));
+    assert_eq!((found.kind, found.encoding, found.level), (Kind::Text, Encoding::Gzip, Level::Clear));
+    assert!(found.preview.starts_with("Compressed so it would fit"));
+
+    let words: Vec<u8> = (0..64u8).flat_map(|n| [&[0u8; 31][..], &[n]].concat()).collect();
+    let found = only(&with_change(in_addresses(&gzip(&words))));
+    assert_eq!((found.level, found.reason), (Level::Possible, Reason::Compressed));
+}
+
+#[test]
+fn signed_and_armored_text_is_named() {
+    use bitcoin::secp256k1::{Message, Secp256k1, SecretKey};
+    use bitcoin::sign_message::{MessageSignature, signed_msg_hash};
+
+    let secp = Secp256k1::new();
+    let secret = SecretKey::from_slice(&[7; 32]).unwrap();
+    let key = bitcoin::PublicKey::new(secret.public_key(&secp));
+    let address = bitcoin::Address::p2pkh(key, bitcoin::Network::Bitcoin);
+    let message = "I own this address and wrote this note";
+    let digest = Message::from_digest(signed_msg_hash(message).to_byte_array());
+    let signature = MessageSignature::new(secp.sign_ecdsa_recoverable(&digest, &secret), true).serialize();
+    let armored = |message: &str| {
+        format!(
+            "-----BEGIN BITCOIN SIGNED MESSAGE-----\n{message}\n-----BEGIN SIGNATURE-----\n{address}\n{}\n-----END BITCOIN SIGNED MESSAGE-----",
+            base64(&signature)
+        )
+    };
+    let found = only(&with_change(in_addresses(armored(message).as_bytes())));
+    assert_eq!((found.level, found.reason), (Level::Clear, Reason::Signed));
+    let found = only(&with_change(in_addresses(armored("I changed the words").as_bytes())));
+    assert_eq!(found.reason, Reason::SignedUnchecked);
+
+    let pgp = "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\nhello there\n-----BEGIN PGP SIGNATURE-----";
+    let found = only(&with_change(in_addresses(pgp.as_bytes())));
+    assert_eq!((found.level, found.reason), (Level::Clear, Reason::Pgp));
+}
+
+#[test]
+fn inscriptions_show_titles_parents_and_what_they_load() {
+    let other = some_txid(40);
+    let page = format!(
+        r#"<!doctype html><html><head><title>Koi #50</title><link href="/content/{other}i0"></head><body><script src="/content/{other}i1"></script></body></html>"#
+    );
+    let parent = [some_txid(41).to_byte_array().to_vec(), vec![3]].concat();
+    let script = envelope(Builder::new(), "text/html;charset=utf-8", &[(3, parent)], page.as_bytes());
+    let found = only(&reveal(tx(&[(some_txid(42), 0)], vec![change(1)]), script));
+    assert_eq!(found.preview, "Koi #50");
+    assert_eq!(found.links.parents, vec![format!("{}i3", some_txid(41))]);
+    assert_eq!(found.links.uses, vec![format!("{other}i0"), format!("{other}i1")]);
+
+    // A token protocol named in the envelope makes its records routine.
+    let script = envelope(Builder::new(), "text/plain", &[(7, b"cbrc-20:mint".to_vec())], b"COIN=1000");
+    let found = only(&reveal(tx(&[(some_txid(43), 0)], vec![change(1)]), script));
+    assert_eq!((found.kind, found.level), (Kind::Token, Level::Repeated));
+}
+
+#[test]
+fn short_gzip_signatures_are_not_files() {
+    for tail in [&[0x1F, 0x8B, 8][..], &[0x1F, 0x8B, 8, 0, 0, 0, 0, 0]] {
+        let data = [b"some words before it".as_slice(), tail].concat();
+        assert!(detect::file::find(&data).is_none());
+    }
+}
+
+#[test]
+fn mentions_of_transactions_are_not_lists() {
+    let words = "This is a long letter that happens to mention one transaction and then another. ".repeat(20);
+    let text = format!("{words} {} and {}", some_txid(50), some_txid(51));
+    let scan = scan_tx(&with_change(in_addresses(text.as_bytes())));
+    assert!(scan.candidate.is_none_or(|c| c.list.is_empty()));
 }

@@ -10,7 +10,6 @@ import { EntryTools } from '@/components/entry-tools';
 import { FindingRow, JoinedRow } from '@/components/finding-row';
 import { Icon } from '@/components/icon';
 import { Facts, PageTitle, Section } from '@/components/page';
-import { PreviewNotice } from '@/components/picture';
 import { ErrorNote, Loading } from '@/components/state';
 import { Transaction } from '@/components/transaction';
 import { count, moment, size } from '@/lib/format';
@@ -132,7 +131,6 @@ function BlockView({ block, change }: { block: Block; change: (update: (block: B
       {chosen !== null && /^\d{1,7}$/.test(chosen) && <Chosen key={chosen} block={block} n={Number(chosen)} notes={block.notes} onNote={save} />}
       {block.highlights.length > 0 && (
         <Section title="Highlights">
-          <PreviewNotice />
           <ul className="border-t border-line">
             {block.highlights.map(f => (
               <FindingRow key={f.id} finding={f} />

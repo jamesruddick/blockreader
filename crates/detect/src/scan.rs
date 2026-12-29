@@ -4,12 +4,14 @@ use bitcoin::secp256k1::PublicKey;
 use bitcoin::{Transaction, Txid};
 
 use crate::counterparty;
+use crate::decode::{self, YENC_START};
 use crate::file::{self, Check, FileType, Header};
-use crate::finding::{Encoding, Finding, Kind, Level, Reason, View};
-use crate::join::{self, decompress};
+use crate::finding::{Encoding, Finding, Kind, Level, Links, Reason, View};
+use crate::join;
 use crate::keys;
 use crate::markers;
 use crate::ordinals::{self, Envelope};
+use crate::signed;
 use crate::source::{self, Field, Group, Source, Span, Stream, stream};
 use crate::text::{self, Verdict};
 use crate::{MAX_CONTENT, PREVIEW_CHARS};
@@ -25,6 +27,12 @@ const MAX_SPENDS: usize = 64;
 const DUST: u64 = 10_000;
 const LARGE: usize = 200;
 const LARGE_RETURN: usize = 83;
+/// Inscriptions are read through for a preview and links only up to this size.
+const MAX_READ: usize = 4 * 1024 * 1024;
+const MAX_USES: usize = 16;
+const MAX_NAMES: usize = 8;
+/// A list of transaction IDs is mostly IDs, not text that mentions a few.
+const LIST_SHARE: usize = 3;
 
 /// Signs that a transaction holds stored data, kept so later pieces can find it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -87,7 +95,7 @@ fn file_finding(file: FileType, source: Source, start: usize, len: usize, level:
         count: 0,
         preview: String::new(),
         text_key: None,
-        link: None,
+        links: Links::default(),
         parts: 1,
     }
 }
@@ -107,9 +115,119 @@ fn text_finding(source: Source, start: usize, data: &[u8], kind: Kind, verdict: 
         count: verdict.count,
         preview: text::preview(data, PREVIEW_CHARS),
         text_key: Some(text::key(&text)),
-        link: None,
+        links: Links::default(),
         parts: 1,
     }
+}
+
+/// A finding for content that had to be decoded first. What the content is sets its kind.
+fn decoded_finding(source: Source, start: usize, len: usize, encoding: Encoding, content: &[u8]) -> Finding {
+    let file = FileType::identify(content);
+    let readable = file.is_none() && text::is_readable(content);
+    let (kind, mime) = match file {
+        Some(file) => (file.kind(), Some(file.mime().to_owned())),
+        None => (if readable { Kind::Text } else { Kind::Data }, None),
+    };
+    let names = (file == Some(FileType::Zip)).then(|| file::zip_names(content, MAX_NAMES).join(", "));
+    let preview = match (readable, names) {
+        (true, _) => text::preview(content, PREVIEW_CHARS),
+        (_, Some(names)) => text::preview(names.as_bytes(), PREVIEW_CHARS),
+        _ => String::new(),
+    };
+    Finding {
+        view: View::Discoveries,
+        level: Level::Possible,
+        kind,
+        mime,
+        source,
+        start: start as u32,
+        len: len as u32,
+        encoding,
+        reason: Reason::FileUnproven,
+        count: 0,
+        preview,
+        text_key: readable.then(|| text::key(&String::from_utf8_lossy(content))),
+        links: Links::default(),
+        parts: 1,
+    }
+}
+
+/// Judges content that was compressed or encoded as if it had been stored as it is. Nothing comes
+/// back when it is neither a file nor readable.
+fn unwrapped(source: Source, start: usize, len: usize, encoding: Encoding, content: &[u8]) -> Option<Finding> {
+    let mut finding = decoded_finding(source, start, len, encoding, content);
+    if let Some(file) = FileType::identify(content) {
+        (finding.level, finding.reason) = match file.check(content) {
+            Check::Complete { proven: true, .. } => (Level::Clear, Reason::FileProven),
+            Check::Complete { .. } => (Level::Possible, Reason::FileUnproven),
+            Check::Partial => (Level::Possible, Reason::FilePartial),
+            Check::Invalid => return None,
+        };
+        return Some(finding);
+    }
+    let text = std::str::from_utf8(content).ok().filter(|_| text::is_readable(content))?;
+    if is_token_record(content) {
+        (finding.kind, finding.level, finding.reason) = (Kind::Token, Level::Repeated, Reason::TokenRecord);
+        return Some(finding);
+    }
+    // Posts are often JSON with the words in one field.
+    let shown = text::json_text(text).unwrap_or_else(|| text.to_owned());
+    let verdict = match signed::armor(&shown) {
+        Some(reason) => Verdict { level: Level::Clear, reason, count: 0 },
+        None => text::judge(&shown, true)?,
+    };
+    (finding.level, finding.reason, finding.count) = (verdict.level, verdict.reason, verdict.count);
+    finding.preview = text::preview(shown.as_bytes(), PREVIEW_CHARS);
+    finding.text_key = Some(text::key(&shown));
+    Some(finding)
+}
+
+/// Posts are often sent twice: as encoded JSON, and as plain text that repeats its start. The plain
+/// copy is dropped, as the decoded post holds all of it.
+fn without_copies(findings: Vec<Finding>) -> Vec<Finding> {
+    let posts: Vec<String> = findings
+        .iter()
+        .filter(|f| f.kind == Kind::Text && f.encoding != Encoding::Plain)
+        .map(|f| f.preview.clone())
+        .collect();
+    let copy = |f: &Finding| {
+        f.kind == Kind::Text
+            && f.encoding == Encoding::Plain
+            && f.preview.chars().count() >= MIN_RUN * 3
+            && posts.iter().any(|post| post.starts_with(&f.preview))
+    };
+    findings.into_iter().filter(|f| !copy(f)).collect()
+}
+
+/// Where each tagged message in a stream begins, so messages from separate outputs are read apart.
+fn message_starts(stream: &Stream) -> Vec<usize> {
+    let mut starts = vec![0];
+    let read: usize = stream.spans.iter().map(|s| s.len as usize).sum();
+    if read != stream.data.len() {
+        return starts;
+    }
+    let mut at = 0;
+    for span in &stream.spans {
+        if at > 0 && markers::message_tag(&stream.data[at..]) > 0 {
+            starts.push(at);
+        }
+        at += span.len as usize;
+    }
+    starts
+}
+
+fn split_at(runs: Vec<text::Run>, cuts: &[usize]) -> Vec<text::Run> {
+    let mut split = Vec::with_capacity(runs.len());
+    for run in runs {
+        let mut start = run.start;
+        let end = run.start + run.len;
+        for &cut in cuts.iter().filter(|&&cut| run.start < cut && cut < end) {
+            split.push(text::Run { start, len: cut - start });
+            start = cut;
+        }
+        split.push(text::Run { start, len: end - start });
+    }
+    split
 }
 
 fn is_token_record(text: &[u8]) -> bool {
@@ -146,6 +264,50 @@ fn mime_kind(mime: &str) -> Kind {
         _ if base.starts_with("image/") => Kind::Image,
         _ if base.starts_with("audio/") || base.starts_with("video/") || base.starts_with("model/") => Kind::Media,
         _ => Kind::Data,
+    }
+}
+
+/// Names the files in a zip archive, and judges what a gzip file holds.
+fn look_inside(finding: &mut Finding, bytes: &[u8], file: FileType) {
+    match file {
+        FileType::Zip => {
+            let names = file::zip_names(bytes, MAX_NAMES).join(", ");
+            finding.preview = text::preview(names.as_bytes(), PREVIEW_CHARS);
+        }
+        FileType::Gzip => {
+            let (source, start, len) = (finding.source, finding.start as usize, finding.len as usize);
+            let inner = decode::content(bytes, Encoding::Gzip);
+            match inner.and_then(|content| unwrapped(source, start, len, Encoding::Gzip, &content)) {
+                Some(inner) => *finding = inner,
+                None => (finding.level, finding.reason) = (Level::Possible, Reason::Compressed),
+            }
+        }
+        _ => {}
+    }
+}
+
+fn inscription_body(script: &[u8], envelope: &Envelope, encoding: Encoding) -> Option<Vec<u8>> {
+    let raw: Vec<u8> = envelope.body.iter().flat_map(|&(at, len)| &script[at..at + len]).copied().collect();
+    decode::content(&raw, encoding)
+}
+
+fn inscribed_text(body: &[u8], finding: &mut Finding) {
+    finding.preview = text::preview(body, PREVIEW_CHARS);
+    if is_token_record(body) {
+        finding.kind = Kind::Token;
+        finding.level = Level::Repeated;
+        finding.reason = Reason::TokenRecord;
+    } else if is_registered_name(body.trim_ascii()) {
+        finding.level = Level::Repeated;
+        finding.reason = Reason::TokenRecord;
+    } else {
+        let text = String::from_utf8_lossy(body);
+        finding.text_key = Some(text::key(&text));
+        if let Some(hit) = keys::recognize(&text).into_iter().next() {
+            (finding.kind, finding.level, finding.reason, finding.count) = (hit.kind, hit.level, hit.reason, hit.count);
+        } else if let Some(reason) = signed::armor(&text) {
+            finding.reason = reason;
+        }
     }
 }
 
@@ -253,40 +415,36 @@ impl Scanner<'_> {
             count: 0,
             preview: String::new(),
             text_key: None,
-            link: envelope.delegate.clone(),
+            links: Links { delegate: envelope.delegate.clone(), parents: envelope.parents.clone(), uses: Vec::new() },
             parts: 1,
         };
-        if finding.link.is_some() && size == 0 {
+        let readable = matches!(kind, Kind::Text | Kind::Web) && size <= MAX_READ;
+        let body = readable.then(|| inscription_body(script, envelope, encoding)).flatten();
+        if let Some(body) = &body {
+            finding.links.uses = ordinals::uses(body, MAX_USES);
+        }
+        if finding.links.delegate.is_some() && size == 0 {
             finding.reason = Reason::Delegate;
         } else if size == 0 || finding.mime.is_none() {
             finding.level = Level::Possible;
             finding.reason = Reason::EmptyInscription;
-        } else if matches!(kind, Kind::Text) {
-            self.inscribed_text(script, envelope, &mut finding);
+        } else if let Some(body) = &body {
+            match kind {
+                Kind::Text => inscribed_text(body, &mut finding),
+                _ => finding.preview = text::preview(ordinals::markup_text(body).as_bytes(), PREVIEW_CHARS),
+            }
+        }
+        // Records of token protocols name the protocol in their envelope.
+        if envelope.metaprotocol.is_some() && matches!(finding.kind, Kind::Text | Kind::Data | Kind::Token) {
+            (finding.kind, finding.level, finding.reason) = (Kind::Token, Level::Repeated, Reason::TokenRecord);
+        }
+        if finding.preview.is_empty()
+            && let Some(title) = ordinals::metadata_title(&envelope.metadata)
+        {
+            finding.preview = text::preview(title.as_bytes(), PREVIEW_CHARS);
         }
         let spans = envelope.body.iter().map(|&(at, len)| Span { field, start: at as u32, len: len as u32 }).collect();
         self.found.push((finding, spans));
-    }
-
-    fn inscribed_text(&mut self, script: &[u8], envelope: &Envelope, finding: &mut Finding) {
-        let raw: Vec<u8> = envelope.body.iter().flat_map(|&(at, len)| &script[at..at + len]).copied().collect();
-        let Some(body) = decompress(&raw, finding.encoding) else { return };
-        finding.preview = text::preview(&body, PREVIEW_CHARS);
-        if is_token_record(&body) {
-            finding.kind = Kind::Token;
-            finding.level = Level::Repeated;
-            finding.reason = Reason::TokenRecord;
-        } else if is_registered_name(body.trim_ascii()) {
-            finding.level = Level::Repeated;
-            finding.reason = Reason::TokenRecord;
-        } else {
-            let text = String::from_utf8_lossy(&body);
-            finding.text_key = Some(text::key(&text));
-            if let Some(hit) = keys::recognize(&text).into_iter().next() {
-                (finding.kind, finding.level, finding.reason, finding.count) =
-                    (hit.kind, hit.level, hit.reason, hit.count);
-            }
-        }
     }
 
     fn counterparty(&mut self) {
@@ -329,6 +487,10 @@ impl Scanner<'_> {
             })
             .min_by_key(|(v, part)| (v.level, usize::MAX - part.len()));
         let mut finding = stamp_finding(Source::Counterparty, &message.data);
+        // Only Stamps belong in that list. Other records are found like any other data.
+        if !stamped {
+            finding.view = View::Discoveries;
+        }
         finding.kind = Kind::Token;
         finding.mime = None;
         finding.reason = if stamped { Reason::StampBroken } else { Reason::Counterparty };
@@ -424,8 +586,10 @@ impl Scanner<'_> {
         }
         self.candidate.flags |= Candidate::FAKE_KEYS;
         let source = Source::Outputs { group: Group::Keys, equal: false };
-        let explained =
-            self.found.iter().any(|(f, _)| f.view == View::Stamps || matches!(f.source, Source::Outputs { .. }));
+        let explained = self
+            .found
+            .iter()
+            .any(|(f, _)| f.view == View::Stamps || matches!(f.source, Source::Outputs { .. } | Source::Counterparty));
         if let Some(stream) = stream(self.tx, source).filter(|_| !explained) {
             let finding = Finding {
                 view: View::Discoveries,
@@ -440,7 +604,7 @@ impl Scanner<'_> {
                 count: fake as u32,
                 preview: String::new(),
                 text_key: None,
-                link: None,
+                links: Links::default(),
                 parts: 1,
             };
             self.add(finding, &stream);
@@ -451,6 +615,11 @@ impl Scanner<'_> {
     fn analyze(&mut self, source: Source, deliberate: bool) {
         let Some(stream) = stream(self.tx, source) else { return };
         let data = &stream.data;
+        if let Some(at) = data.windows(YENC_START.len()).position(|w| w == YENC_START)
+            && self.yenc(source, &stream, at)
+        {
+            return;
+        }
         match file::header(data) {
             Some(Header::Verified { len }) => {
                 self.candidate.flags |= Candidate::CHECKSUM;
@@ -475,13 +644,34 @@ impl Scanner<'_> {
                 Check::Complete { len, .. } => (len, Level::Possible, Reason::FileUnproven),
                 _ => (data.len() - at, Level::Possible, Reason::FilePartial),
             };
-            self.add(file_finding(file, source, at, len, level, reason), &stream);
+            let mut finding = file_finding(file, source, at, len, level, reason);
+            if matches!(check, Check::Complete { .. }) {
+                look_inside(&mut finding, &data[at..at + len], file);
+            }
+            self.add(finding, &stream);
             if check != Check::Partial {
                 return;
             }
             self.candidate.open.push((source, at as u32, len as u32));
         }
         self.text(source, &stream, if deliberate { 4 } else { MIN_RUN }, deliberate, false);
+    }
+
+    /// A yEnc file, which can be checked once its closing line has arrived.
+    fn yenc(&mut self, source: Source, stream: &Stream, at: usize) -> bool {
+        let Some(found) = decode::yenc(&stream.data[at..]) else { return false };
+        let mut finding = decoded_finding(source, at, found.len, Encoding::Yenc, &found.data);
+        (finding.level, finding.reason) = match (found.complete, found.proven) {
+            (true, true) => (Level::Clear, Reason::FileProven),
+            (true, false) => (Level::Possible, Reason::FileUnproven),
+            _ => (Level::Possible, Reason::FilePartial),
+        };
+        self.candidate.flags |= Candidate::FILE;
+        if !found.complete {
+            self.candidate.open.push((source, at as u32, found.len as u32));
+        }
+        self.add(finding, stream);
+        true
     }
 
     /// Data confirmed by its own length and checksum.
@@ -507,7 +697,8 @@ impl Scanner<'_> {
     fn note_list(&mut self, text: &[u8]) {
         if text.len() >= 128 && self.candidate.list.is_empty() {
             let list = join::txids(text, MAX_LIST);
-            if list.len() >= 2 {
+            let words = text.iter().filter(|b| !b.is_ascii_whitespace()).count();
+            if list.len() >= 2 && list.len() * 64 * LIST_SHARE >= words {
                 self.candidate.list = list;
             }
         }
@@ -516,14 +707,18 @@ impl Scanner<'_> {
     fn text(&mut self, source: Source, stream: &Stream, min: usize, deliberate: bool, coinbase: bool) {
         let mut added = 0;
         let atomical = matches!(source, Source::Pushes(f @ Field::Witness(..)) if f.bytes(self.tx).is_some_and(markers::is_atomical));
-        for mut run in text::merge(text::runs(&stream.data, min)) {
+        // A protocol's marker can be binary, so the text after it does not show it.
+        let marked = deliberate && !coinbase && markers::is_protocol_data(&stream.data);
+        let tagged = deliberate && !coinbase;
+        let cuts = if tagged { message_starts(stream) } else { vec![0] };
+        for mut run in split_at(text::merge(text::runs(&stream.data, min)), &cuts) {
             if added == MAX_RUNS {
                 break;
             }
             if matches!(source, Source::Raw(_)) {
                 skip_opcode(&stream.data, &mut run);
             }
-            if deliberate && !coinbase && run.start == 0 {
+            if tagged && cuts.contains(&run.start) {
                 let tag = markers::message_tag(&stream.data[..run.len]);
                 (run.start, run.len) = (tag, run.len - tag);
             }
@@ -548,16 +743,30 @@ impl Scanner<'_> {
                 }
                 continue;
             }
+            let mut decoded = 0;
+            for (at, len) in decode::base64_runs(bytes).into_iter().take(MAX_RUNS) {
+                let content = decode::base64(&bytes[at..at + len]);
+                if let Some(finding) = unwrapped(source, run.start + at, len, Encoding::Base64, &content) {
+                    self.add(finding, stream);
+                    (added, decoded) = (added + 1, decoded + len);
+                }
+            }
+            // Little is left once the Base64 is read, such as the tag or quotes around it.
+            if decoded > 0 && run.len - decoded < MIN_RUN * 3 {
+                continue;
+            }
             // Miners put random bytes next to their tags, so short runs there prove nothing.
             let whole = deliberate && !coinbase && run.len * 2 >= stream.data.len();
             let lower = text.trim().to_lowercase();
             let routine = match (coinbase, deliberate) {
                 (true, _) => markers::is_pool_tag(&lower).then_some(Reason::PoolTag),
-                (false, true) => markers::is_protocol(&lower).then_some(Reason::Marker),
+                (false, true) => (marked || markers::is_protocol(&lower)).then_some(Reason::Marker),
                 _ => atomical.then_some(Reason::Marker),
             };
-            let verdict = text::judge(&text, whole);
+            let armored = signed::armor(&text).map(|reason| Verdict { level: Level::Clear, reason, count: 0 });
+            let verdict = armored.or_else(|| text::judge(&text, whole));
             let verdict = match (routine, verdict) {
+                (_, Some(v)) if armored.is_some() => v,
                 (Some(_), Some(v)) if !atomical && v.reason == Reason::Words && v.count >= 5 => v,
                 (Some(reason), _) => Verdict { level: Level::Repeated, reason, count: 0 },
                 (None, Some(_)) if is_token_record(bytes) => {
@@ -576,7 +785,9 @@ impl Scanner<'_> {
 
     /// Drops findings that read the same bytes as a better one.
     fn finish(mut self) -> TxScan {
-        self.found.sort_by_key(|(f, _)| (f.view != View::Stamps, f.level, usize::MAX - f.len as usize));
+        // Stamps and Counterparty records explain the outputs they were read from, so they come first.
+        let decoded = |f: &Finding| f.view == View::Stamps || f.source == Source::Counterparty;
+        self.found.sort_by_key(|(f, _)| (!decoded(f), f.level, usize::MAX - f.len as usize));
         let mut kept: Vec<(Finding, Vec<Span>)> = Vec::new();
         let mut taken: HashMap<Field, Vec<(u32, u32)>> = HashMap::new();
         for (finding, spans) in self.found {
@@ -607,8 +818,9 @@ impl Scanner<'_> {
                 finding
             })
             .collect();
+        let findings = without_copies(findings);
 
-        let stamped = findings.iter().any(|f| f.view == View::Stamps);
+        let stamped = findings.iter().any(decoded);
         let mut candidate = self.candidate;
         let wanted = !self.tx.is_coinbase() && !stamped && (candidate.flags != 0 || !candidate.list.is_empty());
         let linkable =
@@ -662,7 +874,7 @@ fn stamp_finding(source: Source, data: &[u8]) -> Finding {
         count: 0,
         preview: if text { text::preview(data, PREVIEW_CHARS) } else { String::new() },
         text_key: None,
-        link: None,
+        links: Links::default(),
         parts: 1,
     }
 }

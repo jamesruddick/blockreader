@@ -7,7 +7,6 @@ import { useData } from '@/api/use-data';
 import { Button, buttonClass } from '@/components/button';
 import { FindingRow } from '@/components/finding-row';
 import { PageTitle, Section } from '@/components/page';
-import { PreviewNotice } from '@/components/picture';
 import { Empty, ErrorNote, Loading } from '@/components/state';
 import { count, viewName } from '@/lib/format';
 
@@ -116,17 +115,14 @@ export function SearchPage() {
       )}
       {isId && lookup.data?.block === null && !lookup.data.unknownTx && <Empty title="Not Found">No block or transaction here has that ID.</Empty>}
       {q !== '' && !isId && (
-        <>
-          <div className="mt-8">
-            <PreviewNotice />
-          </div>
+        <div className="mt-8">
           {previews !== null && previews !== 'all' && (
             <p className="text-sm text-faint">Some Ordinals and Stamps text was removed to save space and cannot be searched.</p>
           )}
           {(['discoveries', 'inscriptions', 'stamps'] as const).map(view => (
             <Results key={view} q={q} view={view} />
           ))}
-        </>
+        </div>
       )}
     </>
   );

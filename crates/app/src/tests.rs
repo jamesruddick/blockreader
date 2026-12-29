@@ -720,16 +720,13 @@ fn content_is_served_safely() {
     let client = Client::new(&app);
     let ids: Vec<i64> = rows(&app, View::Inscriptions).iter().map(|r| r.id.0).collect();
 
-    let preview = client.get(&format!("/api/images/{}/preview", ids[0]));
-    assert!(preview.status == 200 && preview.body.len() < 2000 && preview.head.contains("sandbox"));
     let full = client.get(&format!("/api/images/{}", ids[0]));
-    assert!(full.body == image && full.head.contains("content-type: image/png"));
-    let drawn = client.get(&format!("/api/images/{}", ids[1]));
-    assert!(
-        drawn.status == 200 && drawn.head.contains("content-type: image/png") && drawn.body.starts_with(b"\x89PNG")
-    );
+    assert!(full.body == image && full.head.contains("content-type: image/png") && full.head.contains("sandbox"));
+    // SVG is sent as it is, under a policy that lets nothing in it run or load.
+    let svg = client.get(&format!("/api/images/{}", ids[1]));
+    assert!(svg.status == 200 && svg.head.contains("content-type: image/svg+xml") && svg.body == evil.as_bytes());
+    assert!(svg.head.contains("default-src 'none'") && svg.head.contains("sandbox"), "{}", svg.head);
     assert_eq!(client.get(&format!("/api/images/{}", ids[2])).status, 400);
-    assert_eq!(client.get(&format!("/api/images/{}/preview", ids[2])).status, 400);
     let file = client.get(&format!("/api/files/{}", ids[1]));
     assert_eq!(file.body, evil.as_bytes());
     for expected in ["application/octet-stream", "attachment; filename=\"block-1-tx-2-0.txt\"", "nosniff", "sandbox"] {

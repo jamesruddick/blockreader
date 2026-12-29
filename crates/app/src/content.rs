@@ -1,8 +1,7 @@
 //! Reads findings and joined items back out of the block files.
 
 use bitcoin::Transaction;
-use detect::join::decompress;
-use detect::{Encoding, Source, stream};
+use detect::{Source, decode, stream};
 use index::{Id, JoinDraft, Method, Piece, Row};
 
 use crate::state::App;
@@ -13,8 +12,9 @@ pub fn piece_bytes(tx: &Transaction, source: &str, start: u32, len: u32) -> Opti
     data.get(start as usize..end).map(<[u8]>::to_vec)
 }
 
+/// Separate messages go on lines of their own. Text split mid-sentence is joined as it was.
 pub fn separator(method: Method) -> &'static [u8] {
-    if method == Method::LinkedText { b"\n" } else { b"" }
+    if matches!(method, Method::Thread | Method::Series) { b"\n" } else { b"" }
 }
 
 /// Joins pieces in order. Missing ones are left out.
@@ -35,19 +35,16 @@ pub fn join_pieces(app: &App, method: Method, pieces: &[Piece]) -> Option<Vec<u8
 }
 
 impl App {
-    /// The bytes of a finding, decompressed if they were stored compressed.
+    /// The bytes of a finding, decoded if they were stored compressed or encoded.
     pub fn finding_content(&self, row: &Row) -> Option<Vec<u8>> {
         let raw = piece_bytes(&self.tx(row.id)?, &row.source, row.start, row.len)?;
-        match row.encoding {
-            Encoding::Plain => Some(raw),
-            encoding => decompress(&raw, encoding),
-        }
+        decode::content(&raw, row.encoding)
     }
 
     pub fn join_content(&self, item: &JoinDraft) -> Option<Vec<u8>> {
         let data = join_pieces(self, item.method, &item.pieces)?;
         let end = (item.start as usize + item.len as usize).min(data.len());
-        data.get(item.start as usize..end).map(<[u8]>::to_vec)
+        decode::content(data.get(item.start as usize..end)?, item.encoding)
     }
 
     /// Finds a transaction by ID among those noted during the scan.

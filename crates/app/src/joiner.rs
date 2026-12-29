@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 
 use bitcoin::Txid;
 use detect::file::FileType;
-use detect::finding::{Kind, Level, Reason, View};
+use detect::finding::{Encoding, Kind, Level, Reason, View};
 use detect::join::{self, Progress, assess, content_hash};
-use detect::{Finding, Source, stream, text};
+use detect::{Finding, Source, decode, stream, text};
 use index::{BlockEntry, Id, Join, JoinDraft, Method, OpenJoin, Piece, Session, SqlError, Status, TxEntry};
 
 use crate::content::{as_bytes, join_pieces, piece_bytes};
@@ -15,10 +15,16 @@ use crate::state::App;
 
 const MAX_PIECES: usize = 1024;
 const MAX_LINKED: usize = 64;
+/// Most messages kept in one pool's series, and how far back the last one may be.
+const MAX_SERIES: usize = 256;
+const SERIES_BLOCKS: u32 = 2016;
 const MAX_OPEN_DATA: usize = 8 * 1024 * 1024;
 const MAX_BRANCHES: usize = 16;
 /// Time allowed for one join, so a false lead cannot hold up the scan.
 const MAX_TIME: Duration = Duration::from_secs(20);
+/// Ways an unfinished file can be shown while it waits for its next piece.
+const OPEN_METHODS: [Method; 2] = [Method::Spending, Method::Siblings];
+const TEXT_METHODS: [Method; 2] = [Method::LinkedText, Method::Thread];
 
 type Result<T> = std::result::Result<T, SqlError>;
 /// Where a listed transaction is, its source and offset, and its data.
@@ -30,7 +36,8 @@ pub fn same_transaction(root: Id, txid: [u8; 32], finding: &Finding, data: &[u8]
         && finding.parts >= 2
         && finding.kind != Kind::Data
         && finding.level == Level::Clear;
-    let content = data.get(finding.start as usize..finding.end() as usize).filter(|_| wanted)?;
+    let stored = data.get(finding.start as usize..finding.end() as usize).filter(|_| wanted)?;
+    let content = decode::content(stored, finding.encoding)?;
     let (method, status) = match finding.reason {
         Reason::Checksum => (Method::Checksum, Status::Verified),
         Reason::FileProven => (Method::SameTransaction, Status::Verified),
@@ -39,7 +46,7 @@ pub fn same_transaction(root: Id, txid: [u8; 32], finding: &Finding, data: &[u8]
     let source = finding.source.to_string();
     Some(JoinDraft {
         root,
-        hash: content_hash(content),
+        hash: content_hash(&content),
         height: root.height(),
         status,
         method,
@@ -47,31 +54,40 @@ pub fn same_transaction(root: Id, txid: [u8; 32], finding: &Finding, data: &[u8]
         mime: finding.mime.clone(),
         start: 0,
         len: finding.len,
+        encoding: finding.encoding,
         preview: finding.preview.clone(),
         pieces: vec![Piece { tx: Some(root), txid, source: Some(source), start: finding.start, len: finding.len }],
     })
 }
 
+/// Where the content is in the joined bytes, and how it is stored there.
+#[derive(Clone, Copy)]
+struct Range {
+    start: usize,
+    len: usize,
+    encoding: Encoding,
+}
+
+impl Range {
+    fn plain(start: usize, len: usize) -> Self {
+        Self { start, len, encoding: Encoding::Plain }
+    }
+}
+
 /// Fills in what joined bytes turned out to be.
-fn draft(
-    root: Id,
-    method: Method,
-    status: Status,
-    pieces: Vec<Piece>,
-    data: &[u8],
-    range: (usize, usize),
-) -> JoinDraft {
-    let content = &data[range.0..range.0 + range.1];
-    let file = FileType::identify(content);
-    let readable = file.is_none() && std::str::from_utf8(content).is_ok();
+fn draft(root: Id, method: Method, status: Status, pieces: Vec<Piece>, data: &[u8], range: Range) -> JoinDraft {
+    let stored = &data[range.start..range.start + range.len];
+    let content = decode::content(stored, range.encoding).unwrap_or_default();
+    let file = FileType::identify(&content);
+    let readable = file.is_none() && std::str::from_utf8(&content).is_ok();
     // What is there so far can equal one of its own pieces, so an unfinished item is told apart by
     // the transactions it needs.
     let hash = match status {
         Status::Incomplete => {
             let ids: Vec<u8> = pieces.iter().flat_map(|p| p.txid).collect();
-            content_hash(&[content, &ids].concat())
+            content_hash(&[content.as_slice(), &ids].concat())
         }
-        _ => content_hash(content),
+        _ => content_hash(&content),
     };
     JoinDraft {
         root,
@@ -81,11 +97,28 @@ fn draft(
         method,
         kind: file.map_or(if readable { Kind::Text } else { Kind::Data }, FileType::kind),
         mime: file.map(|f| f.mime().to_owned()),
-        start: range.0 as u32,
-        len: range.1 as u32,
-        preview: if readable { text::preview(content, detect::PREVIEW_CHARS) } else { String::new() },
+        start: range.start as u32,
+        len: range.len as u32,
+        encoding: range.encoding,
+        preview: if readable { text::preview(&content, detect::PREVIEW_CHARS) } else { String::new() },
         pieces,
     }
+}
+
+/// Whether text in one transaction carries on from the text before it, rather than starting anew.
+fn continues(before: &[u8], after: &[u8]) -> bool {
+    let end = before.trim_ascii_end();
+    let start = after.trim_ascii_start();
+    let open_end = ["...", "\u{2026}", ",", ";", "-", ":"].iter().any(|m| end.ends_with(m.as_bytes()));
+    let open_start = start.starts_with(b"...") || start.starts_with("\u{2026}".as_bytes());
+    let mid_sentence = before.last().is_some_and(|b| b.is_ascii_alphanumeric() || *b == b' ')
+        && after.first().is_some_and(u8::is_ascii_lowercase);
+    open_end || open_start || mid_sentence
+}
+
+/// The pool tag in a coinbase, which names who mined the block.
+fn pool_tag(entry: &TxEntry) -> Option<i64> {
+    entry.findings.iter().find(|f| f.reason == Reason::PoolTag).and_then(|f| f.text_key)
 }
 
 pub struct Joiner<'a> {
@@ -111,11 +144,18 @@ impl Joiner<'_> {
             }
             for tail in &entry.spends {
                 for open in self.session.open_at(tail)? {
-                    self.extend(&open, id, entry.txid)?;
+                    self.extend(&open, id, entry.txid, Method::Spending)?;
+                }
+            }
+            let siblings = self.session.siblings(&entry.spends, id)?;
+            for &sibling in &siblings {
+                let Some(txid) = self.app.tx(sibling).map(|tx| as_bytes(&tx.compute_txid())) else { continue };
+                for open in self.session.open_at(&txid)? {
+                    self.extend(&open, id, entry.txid, Method::Siblings)?;
                 }
             }
             for &(source, start, len) in &candidate.open {
-                self.start(id, entry.txid, source, start, len)?;
+                self.start(id, entry.txid, source, start, len, &siblings)?;
             }
             let list: Vec<[u8; 32]> = candidate.list.iter().map(as_bytes).collect();
             if !list.is_empty() {
@@ -126,20 +166,30 @@ impl Joiner<'_> {
         }
         let clear = |f: &Finding| f.view == View::Discoveries && f.kind == Kind::Text && f.level == Level::Clear;
         if entry.findings.iter().any(clear) {
-            self.link_text(id, entry)?;
+            match pool_tag(entry) {
+                Some(tag) if id.tx() == 0 => self.series(id, tag)?,
+                _ => self.link_text(id, entry)?,
+            }
         }
         Ok(())
     }
 
-    /// Remembers a file whose end is missing, and shows it as incomplete.
-    fn start(&self, id: Id, txid: [u8; 32], source: Source, start: u32, len: u32) -> Result<()> {
+    /// Remembers a file whose end is missing, and shows it as incomplete. Transactions sent beside
+    /// it may already hold the rest.
+    fn start(&self, id: Id, txid: [u8; 32], source: Source, start: u32, len: u32, siblings: &[Id]) -> Result<()> {
         let Some(tx) = self.app.tx(id) else { return Ok(()) };
         let name = source.to_string();
         let Some(data) = piece_bytes(&tx, &name, start, len).filter(|d| d.len() <= MAX_OPEN_DATA) else {
             return Ok(());
         };
         let piece = Piece { tx: Some(id), txid, source: Some(name), start, len };
-        self.keep_open(OpenJoin { root: id, tail: txid, height: id.height(), pieces: vec![piece], data })
+        let open = OpenJoin { root: id, tail: txid, height: id.height(), pieces: vec![piece], data };
+        self.keep_open(open.clone())?;
+        for &sibling in siblings {
+            let Some(other) = self.app.tx(sibling) else { continue };
+            self.extend(&open, sibling, as_bytes(&other.compute_txid()), Method::Siblings)?;
+        }
+        Ok(())
     }
 
     fn keep_open(&self, open: OpenJoin) -> Result<()> {
@@ -149,13 +199,24 @@ impl Joiner<'_> {
         self.show_open(open.root)
     }
 
-    /// Shows the furthest version of an unfinished file.
+    /// Shows the furthest version of an unfinished file, unless it has been finished.
     fn show_open(&self, root: Id) -> Result<()> {
-        let shown = self.session.join_from(root, Method::Spending)?;
+        let shown = self.session.join_from(root, &OPEN_METHODS)?;
+        if shown.as_ref().is_some_and(|j| j.item.status != Status::Incomplete) {
+            return Ok(());
+        }
         let Some(open) = self.session.longest_open(root)? else { return Ok(()) };
         let skip = if detect::file::header(&open.data).is_some() { detect::file::HEADER_LEN } else { 0 };
-        let range = (skip, open.data.len() - skip);
-        self.replace(shown, &draft(root, Method::Spending, Status::Incomplete, open.pieces, &open.data, range))
+        let mut range = Range::plain(skip, open.data.len() - skip);
+        if open.data.starts_with(decode::YENC_START) {
+            range.encoding = Encoding::Yenc;
+        }
+        let method = if open.pieces.iter().any(|p| p.tx.is_some_and(|t| t < root)) {
+            Method::Siblings
+        } else {
+            Method::Spending
+        };
+        self.replace(shown, &draft(root, method, Status::Incomplete, open.pieces, &open.data, range))
     }
 
     /// Saves a new version of a joined item, taking its notes along.
@@ -168,9 +229,10 @@ impl Joiner<'_> {
         self.session.put_join(old.map(|o| o.id), new)
     }
 
-    /// Tries a spending transaction as the next piece of an unfinished file.
-    fn extend(&self, open: &OpenJoin, id: Id, txid: [u8; 32]) -> Result<()> {
-        if open.pieces.len() >= MAX_PIECES {
+    /// Tries a transaction that spends from the last piece, or one sent beside it, as the next piece
+    /// of an unfinished file.
+    fn extend(&self, open: &OpenJoin, id: Id, txid: [u8; 32], method: Method) -> Result<()> {
+        if open.pieces.len() >= MAX_PIECES || open.pieces.iter().any(|p| p.txid == txid) {
             return Ok(());
         }
         let Some(tx) = self.app.tx(id) else { return Ok(()) };
@@ -190,11 +252,11 @@ impl Joiner<'_> {
                 [open.pieces.as_slice(), &[piece]].concat()
             };
             match assess(&data) {
-                Progress::Done { start, len, proven, .. } if start + len > open.data.len() => {
+                Progress::Done { start, len, proven, encoding, .. } if start + len > open.data.len() => {
                     let pieces = with(start + len - open.data.len());
                     let status = if proven { Status::Verified } else { Status::Likely };
-                    let item = draft(open.root, Method::Spending, status, pieces, &data, (start, len));
-                    let shown = self.session.join_from(open.root, Method::Spending)?;
+                    let item = draft(open.root, method, status, pieces, &data, Range { start, len, encoding });
+                    let shown = self.session.join_from(open.root, &OPEN_METHODS)?;
                     self.replace(shown, &item)?;
                     return self.session.close_open(open.root, id.height());
                 }
@@ -260,11 +322,14 @@ impl Joiner<'_> {
 
     fn judge_list(&self, root: Id, pieces: Vec<Piece>, data: &[u8]) -> JoinDraft {
         let complete = pieces.iter().all(|p| p.tx.is_some());
+        let whole = Range::plain(0, data.len());
         let (range, status) = match assess(data) {
-            _ if !complete => ((0, data.len()), Status::Incomplete),
-            Progress::Done { start, len, proven: true, .. } => ((start, len), Status::Verified),
-            Progress::Done { start, len, .. } => ((start, len), Status::Likely),
-            _ => ((0, data.len()), Status::Likely),
+            _ if !complete => (whole, Status::Incomplete),
+            Progress::Done { start, len, proven: true, encoding, .. } => {
+                (Range { start, len, encoding }, Status::Verified)
+            }
+            Progress::Done { start, len, encoding, .. } => (Range { start, len, encoding }, Status::Likely),
+            _ => (whole, Status::Likely),
         };
         draft(root, Method::List, status, pieces, data, range)
     }
@@ -300,6 +365,30 @@ impl Joiner<'_> {
         }
     }
 
+    /// The bytes of a piece of text, to compare it with its neighbors.
+    fn text_of(&self, piece: &Piece) -> Option<Vec<u8>> {
+        piece_bytes(&self.app.tx(piece.tx?)?, piece.source.as_deref()?, piece.start, piece.len)
+    }
+
+    /// Adds a piece to a chain of text unless it only repeats the last one.
+    fn grow(
+        &self,
+        chain: Option<Join>,
+        previous: Piece,
+        piece: Piece,
+        max: usize,
+    ) -> Option<(Option<Join>, Vec<Piece>)> {
+        let chain =
+            chain.filter(|j| j.item.pieces.len() < max && j.item.pieces.last().and_then(|p| p.tx) == previous.tx);
+        let mut pieces = chain.as_ref().map_or_else(|| vec![previous], |j| j.item.pieces.clone());
+        let last = pieces.last().and_then(|p| self.text_of(p));
+        if last.is_some_and(|last| Some(last.trim_ascii()) == self.text_of(&piece).as_deref().map(<[u8]>::trim_ascii)) {
+            return None;
+        }
+        pieces.push(piece);
+        Some((chain, pieces))
+    }
+
     /// Joins readable text from transactions that spend from one another.
     fn link_text(&self, id: Id, entry: &TxEntry) -> Result<()> {
         let after = Id(id.0 + Id::MAX_N as i64 + 1);
@@ -307,23 +396,48 @@ impl Joiner<'_> {
         for spent in &entry.spends {
             let Some((_, previous)) = self.session.clear_text(spent, id)? else { continue };
             let through = match previous.tx {
-                Some(tx) => self.session.text_through(tx)?,
+                Some(tx) => self.session.join_through(tx, &TEXT_METHODS)?,
                 None => None,
             };
-            let chain = through
-                .filter(|j| j.item.pieces.len() < MAX_LINKED && j.item.pieces.last().and_then(|p| p.tx) == previous.tx);
-            let mut pieces = chain.as_ref().map_or_else(|| vec![previous], |j| j.item.pieces.clone());
-            pieces.push(piece);
-            return self.save_text(chain, pieces);
+            return match self.grow(through, previous, piece, MAX_LINKED) {
+                Some((chain, pieces)) => self.save_text(chain, pieces),
+                None => Ok(()),
+            };
         }
         Ok(())
     }
 
+    /// Follows one mining pool's coinbase messages from block to block.
+    fn series(&self, id: Id, tag: i64) -> Result<()> {
+        let Some(piece) = self.session.clear_text_in(id)? else { return Ok(()) };
+        let after = Id::first_in(id.height().saturating_sub(SERIES_BLOCKS));
+        let previous = match self.session.last_in_series(tag, after, id)? {
+            Some(prev) => self.session.clear_text_in(prev)?.map(|piece| (prev, piece)),
+            None => None,
+        };
+        let Some((prev, previous)) = previous else { return self.session.put_series(tag, id) };
+        let through = self.session.join_through(prev, &[Method::Series])?;
+        // A message mined again is left out, so the series carries on from its first copy.
+        let Some((chain, pieces)) = self.grow(through, previous, piece, MAX_SERIES) else { return Ok(()) };
+        self.session.put_series(tag, id)?;
+        self.save_series(chain, pieces)
+    }
+
+    fn save_series(&self, old: Option<Join>, pieces: Vec<Piece>) -> Result<()> {
+        let Some(root) = pieces.first().and_then(|p| p.tx) else { return Ok(()) };
+        let Some(data) = join_pieces(self.app, Method::Series, &pieces) else { return Ok(()) };
+        self.replace(old, &draft(root, Method::Series, Status::Likely, pieces, &data, Range::plain(0, data.len())))
+    }
+
+    /// Saves linked text as one message when each piece carries on from the last, or as a thread.
     fn save_text(&self, old: Option<Join>, pieces: Vec<Piece>) -> Result<()> {
         let Some(root) = pieces.first().and_then(|p| p.tx) else { return Ok(()) };
-        let Some(data) = join_pieces(self.app, Method::LinkedText, &pieces) else { return Ok(()) };
-        let range = (0, data.len());
-        self.replace(old, &draft(root, Method::LinkedText, Status::Likely, pieces, &data, range))
+        let texts: Option<Vec<Vec<u8>>> = pieces.iter().map(|p| self.text_of(p)).collect();
+        let Some(texts) = texts else { return Ok(()) };
+        let split = texts.windows(2).all(|w| continues(&w[0], &w[1]));
+        let method = if split { Method::LinkedText } else { Method::Thread };
+        let Some(data) = join_pieces(self.app, method, &pieces) else { return Ok(()) };
+        self.replace(old, &draft(root, method, Status::Likely, pieces, &data, Range::plain(0, data.len())))
     }
 
     /// Rebuilds items that lost pieces when the chain was reorganized.
@@ -331,16 +445,23 @@ impl Joiner<'_> {
         for join in damaged {
             match join.item.method {
                 Method::List => self.refresh_list(join)?,
-                Method::Spending => {
+                Method::Spending | Method::Siblings => {
                     let root = join.item.root;
                     match self.session.longest_open(root)? {
-                        Some(_) => self.show_open(root)?,
+                        Some(_) => {
+                            self.session.delete_join(join.id)?;
+                            self.show_open(root)?;
+                        }
                         None => self.session.delete_join(join.id)?,
                     }
                 }
-                Method::LinkedText if join.item.pieces.len() >= 2 => {
+                Method::LinkedText | Method::Thread if join.item.pieces.len() >= 2 => {
                     let pieces = join.item.pieces.clone();
                     self.save_text(Some(join), pieces)?;
+                }
+                Method::Series if join.item.pieces.len() >= 2 => {
+                    let pieces = join.item.pieces.clone();
+                    self.save_series(Some(join), pieces)?;
                 }
                 _ => self.session.delete_join(join.id)?,
             }
@@ -361,5 +482,19 @@ impl Joiner<'_> {
         let Some(data) = join_pieces(self.app, Method::List, &pieces) else { return Ok(()) };
         let item = self.judge_list(join.item.root, pieces, &data);
         self.replace(Some(join), &item)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::continues;
+
+    #[test]
+    fn text_that_carries_on_is_told_from_new_messages() {
+        assert!(continues(b"I believe that Thy Divine Son became man, ...", b"...and died for our sins"));
+        assert!(continues(b"The quick brown fo", b"x jumps over"));
+        assert!(continues(b"The quick brown ", b"fox jumps over"));
+        assert!(!continues(b"Happy birthday!", b"Happy new year!"));
+        assert!(!continues(b"Credit my account", b"Credit me Walahor"));
     }
 }

@@ -2,7 +2,7 @@
 
 ## Set Up
 
-You need a current stable [Rust](https://rustup.rs), [Node](https://nodejs.org) 24 or newer, [pnpm](https://pnpm.io), and [dav1d](https://code.videolan.org/videolan/dav1d) with `pkg-config` (`brew install dav1d pkgconf`, or `apt install libdav1d-dev pkg-config`).
+You need a current stable [Rust](https://rustup.rs), [Node](https://nodejs.org) 24 or newer, and [pnpm](https://pnpm.io).
 
 ```bash
 pnpm --dir web install

@@ -5,8 +5,8 @@ use std::io::Read;
 use flate2::Crc;
 use flate2::bufread::GzDecoder;
 
+use crate::MAX_CONTENT;
 use crate::finding::Kind;
-use crate::{MAX_CONTENT, image};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FileType {
@@ -88,6 +88,8 @@ impl FileType {
     }
 }
 
+const MIN_PARTIAL: usize = 16;
+
 /// The first file in `data` that is whole, or failing that one that starts correctly.
 pub fn find(data: &[u8]) -> Option<(usize, FileType, Check)> {
     const MAX_TRIES: usize = 32;
@@ -104,6 +106,8 @@ pub fn find(data: &[u8]) -> Option<(usize, FileType, Check)> {
         }
         match kind.check(&data[at..]) {
             Check::Invalid => {}
+            // A signature in the last few bytes says too little to wait for the rest.
+            Check::Partial if data.len() - at < MIN_PARTIAL => {}
             Check::Partial => {
                 partial.get_or_insert((at, kind, Check::Partial));
             }
@@ -152,6 +156,8 @@ fn png(data: &[u8]) -> Check {
 fn jpeg(data: &[u8]) -> Check {
     let mut at = 2;
     let mut segments = 0;
+    // A picture needs a frame header and the start of its scan.
+    let (mut frame, mut scan) = (false, false);
     // A few bytes can look like a JPEG by chance, so a partial match needs two sound segments.
     let partial = |segments| if segments >= 2 { Check::Partial } else { Check::Invalid };
     loop {
@@ -163,7 +169,7 @@ fn jpeg(data: &[u8]) -> Check {
             0xFF => at += 1,
             0xD9 => {
                 let len = at + 2;
-                return Check::Complete { len, proven: segments >= 3 && image::decodes(&data[..len]) };
+                return Check::Complete { len, proven: segments >= 3 && frame && scan };
             }
             0xC0..=0xCF | 0xDA..=0xEF | 0xFE => {
                 let Some(len) = data.get(at + 2..at + 4) else { return partial(segments) };
@@ -172,6 +178,8 @@ fn jpeg(data: &[u8]) -> Check {
                     return Check::Invalid;
                 }
                 segments += 1;
+                frame |= matches!(code, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF);
+                scan |= code == 0xDA;
                 at += 2 + len;
                 if code == 0xDA {
                     loop {
@@ -257,7 +265,7 @@ fn avif(data: &[u8]) -> Check {
     let (mut at, mut meta, mut picture) = (0, false, false);
     loop {
         let end = |otherwise| match meta && picture {
-            true => Check::Complete { len: at, proven: image::decodes(&data[..at]) },
+            true => Check::Complete { len: at, proven: true },
             false => otherwise,
         };
         let (Some(size), Some(name)) = (be32(data, at), data.get(at + 4..at + 8)) else { return end(Check::Partial) };
@@ -339,8 +347,29 @@ fn zip(data: &[u8]) -> Check {
     Check::Partial
 }
 
+/// Names of the files inside a whole zip archive, from its central directory.
+pub fn zip_names(data: &[u8], max: usize) -> Vec<String> {
+    let Some(end) = rfind(data, b"PK\x05\x06") else { return Vec::new() };
+    let (Some(count), Some(mut at)) = (le16(data, end + 10), le32(data, end + 16)) else { return Vec::new() };
+    let mut names = Vec::new();
+    for _ in 0..count.min(max) {
+        if data.get(at..at + 4) != Some(b"PK\x01\x02") {
+            break;
+        }
+        let (Some(name), Some(extra), Some(comment)) = (le16(data, at + 28), le16(data, at + 30), le16(data, at + 32))
+        else {
+            break;
+        };
+        let Some(bytes) = data.get(at + 46..at + 46 + name) else { break };
+        names.push(String::from_utf8_lossy(bytes).into_owned());
+        at += 46 + name + extra + comment;
+    }
+    names
+}
+
 fn gzip(data: &[u8]) -> Check {
-    let Some(&[flags, t0, t1, t2, t3, extra, os]) = data.get(3..10) else { return Check::Partial };
+    // Three bytes match by chance too often to call a file started without its whole header.
+    let Some(&[flags, t0, t1, t2, t3, extra, os]) = data.get(3..10) else { return Check::Invalid };
     let time = u32::from_le_bytes([t0, t1, t2, t3]);
     let plausible = flags < 0x20 && matches!(extra, 0 | 2 | 4) && (os <= 13 || os == 255);
     if !plausible || (time != 0 && !(700_000_000..2_500_000_000).contains(&time)) {

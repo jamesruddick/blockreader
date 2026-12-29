@@ -1,4 +1,4 @@
-import type { Counts, JoinMethod, JoinStatus, Kind, Level, Target, View } from '@/api/types';
+import type { Counts, Encoding, JoinMethod, JoinStatus, Kind, Level, Target, View } from '@/api/types';
 
 const number = new Intl.NumberFormat('en-US');
 const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
@@ -68,7 +68,22 @@ export const methodName: Record<JoinMethod, string> = {
   checksum: 'Stored Length and Checksum',
   list: 'List of Transactions',
   spending: 'Transactions That Spend From One Another',
-  'linked-text': 'Linked Text',
+  'linked-text': 'Text Split Across Transactions',
+  thread: 'Messages From the Same Sender',
+  series: 'Coinbase Messages From One Mining Pool',
+  siblings: 'Transactions Sent Side by Side',
+};
+
+/** Threads and series gather separate messages, where other methods rebuild one item. */
+export const isGathered = (method: JoinMethod) => method === 'thread' || method === 'series';
+export const joinLabel = (method: JoinMethod) => (method === 'thread' ? 'Thread' : method === 'series' ? 'Series' : 'Joined Item');
+
+export const encodingName: Record<Encoding, string> = {
+  plain: 'As It Is',
+  gzip: 'Gzip',
+  brotli: 'Brotli',
+  base64: 'Base64',
+  yenc: 'yEnc',
 };
 
 export const total = (counts: Counts) => counts.reduce((a, b) => a + b, 0);

@@ -24,6 +24,9 @@ pub struct BlockEntry {
 
 type Counts = HashMap<(u8, u8, u32), i64>;
 
+/// Transactions spent by one candidate that are kept for finding its siblings.
+const MAX_PARENTS: usize = 4;
+
 pub(crate) fn short(txid: &[u8]) -> i64 {
     i64::from_le_bytes(txid[..8].try_into().unwrap())
 }
@@ -138,6 +141,7 @@ fn add_blocks(
             tx.prepare_cached("INSERT INTO findings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")?;
         let mut search = tx.prepare_cached("INSERT INTO search (rowid, preview) VALUES (?, ?)")?;
         let mut candidate = tx.prepare_cached("INSERT INTO candidates VALUES (?, ?, ?)")?;
+        let mut sibling = tx.prepare_cached("INSERT INTO siblings VALUES (?, ?)")?;
         for entry in &block.txs {
             for (n, finding) in entry.findings.iter().enumerate().take(Id::MAX_N) {
                 let id = Id::new(block.height, entry.index, n as u32).0;
@@ -165,7 +169,7 @@ fn add_blocks(
                     finding.count,
                     listed.then_some(&finding.preview),
                     text_key,
-                    finding.link,
+                    finding.links.encode(),
                 ])?;
                 if listed {
                     search.execute(params![id, finding.preview])?;
@@ -173,7 +177,11 @@ fn add_blocks(
                 *counts.entry((finding.view as u8, level as u8, block.height / SECTION)).or_default() += 1;
             }
             if let Some(c) = &entry.candidate {
-                candidate.execute(params![Id::new(block.height, entry.index, 0).0, short(&entry.txid), c.flags])?;
+                let id = Id::new(block.height, entry.index, 0).0;
+                candidate.execute(params![id, short(&entry.txid), c.flags])?;
+                for parent in entry.spends.iter().take(MAX_PARENTS) {
+                    sibling.execute(params![short(parent), id])?;
+                }
             }
         }
         // A block that could not be read before is replaced.
@@ -254,8 +262,9 @@ impl Db {
              SELECT 'delete', id, preview FROM findings WHERE id >= ? AND preview IS NOT NULL",
             [from],
         )?;
-        for sql in ["DELETE FROM findings WHERE id >= ?", "DELETE FROM candidates WHERE id >= ?"] {
-            tx.execute(sql, [from])?;
+        for table in ["findings", "candidates", "siblings", "series"] {
+            let sql = format!("DELETE FROM {table} WHERE id >= ?");
+            tx.execute(&sql, [from])?;
         }
         tx.execute("DELETE FROM blocks WHERE height >= ?", [height])?;
         let session = Session(&tx);

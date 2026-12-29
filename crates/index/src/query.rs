@@ -1,4 +1,4 @@
-use detect::{Encoding, Kind, Level, Reason, View};
+use detect::{Encoding, Kind, Level, Links, Reason, View};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
@@ -40,7 +40,7 @@ pub struct Row {
     /// Whether the end of the content is missing.
     pub partial: bool,
     pub preview: String,
-    pub link: Option<String>,
+    pub links: Links,
 }
 
 #[derive(Clone, Debug)]
@@ -148,7 +148,7 @@ fn row(handles: &Handles, id: i64) -> rusqlite::Result<Option<Row>> {
                 partial: matches!(reason, Some(Reason::FilePartial | Reason::ChecksumPartial)),
                 reason: reason.map(|x| r.get(12).map(|n| x.describe(n))).transpose()?.unwrap_or_default(),
                 preview: r.get::<_, Option<String>>(13)?.unwrap_or_default(),
-                link: r.get(14)?,
+                links: r.get::<_, Option<String>>(14)?.as_deref().map(Links::decode).unwrap_or_default(),
             })
         })
         .optional()?;

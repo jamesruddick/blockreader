@@ -1,10 +1,4 @@
-import type { APIRequestContext, Page } from '@playwright/test';
-
-export const PREVIEWS = 'blockreader.previews';
-
-/** Answers the first-use question, so it is not in the way. */
-export const answerPreviews = (page: Page, choice: 'on' | 'off' | 'images' = 'on') =>
-  page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [PREVIEWS, choice]);
+import type { APIRequestContext } from '@playwright/test';
 
 export async function scanned(request: APIRequestContext) {
   for (let i = 0; i < 120; i++) {

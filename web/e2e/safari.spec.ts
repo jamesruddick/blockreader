@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { answerPreviews, findingIn, scanned } from './helpers';
+import { findingIn, scanned } from './helpers';
 
 test('the main pages work in Safari on a phone', async ({ page, request }) => {
   await scanned(request);
-  await answerPreviews(page);
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto('/');

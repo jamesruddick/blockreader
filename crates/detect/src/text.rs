@@ -174,6 +174,9 @@ fn is_filler(text: &str) -> bool {
     !text.contains('\n') && counts.iter().max().is_some_and(|most| most * 5 >= text.len() * 4)
 }
 
+/// Real text in Latin-script languages scores 0.87 or more, and generated nonsense 0.77 or less.
+const PLAUSIBLE: f32 = 0.82;
+
 /// Judges a readable run. `deliberate` is for places that only ever hold chosen data.
 pub fn judge(text: &str, deliberate: bool) -> Option<Verdict> {
     let trimmed = text.trim();
@@ -229,7 +232,7 @@ pub fn judge(text: &str, deliberate: bool) -> Option<Verdict> {
     let vowels = vowel_share(trimmed);
     let natural = (0.2..=0.65).contains(&vowels) && odd_case(trimmed) * 12 <= letters;
     let sentence = chars >= 24 && letters * 10 >= chars * 7 && (chars / 14..=chars / 3).contains(&spaces) && natural;
-    if sentence {
+    if sentence && words::plausibility(trimmed) >= PLAUSIBLE {
         return verdict(Level::Clear, Reason::Sentence, chars);
     }
     if chars >= 24 {
@@ -271,9 +274,90 @@ pub fn preview(data: &[u8], max: usize) -> String {
     out
 }
 
-/// Groups equal text, ignoring case and spacing.
+/// Whether bytes are text a person could read: UTF-8 with few control characters.
+pub fn is_readable(data: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(data) else { return false };
+    let control = text.chars().filter(|c| c.is_control() && !c.is_whitespace()).count();
+    control * 20 <= text.chars().count()
+}
+
+/// The words of a JSON post: the first string under a key such as `text` or `message`.
+pub fn json_text(json: &str) -> Option<String> {
+    if !json.trim_start().starts_with('{') {
+        return None;
+    }
+    for key in ["text", "message", "msg", "content", "body"] {
+        let marker = format!("\"{key}\"");
+        let Some(at) = json.find(&marker) else { continue };
+        let rest = json[at + marker.len()..].trim_start().strip_prefix(':')?.trim_start();
+        let Some(rest) = rest.strip_prefix('"') else { continue };
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => return (!out.trim().is_empty()).then_some(out),
+                '\\' => match chars.next()? {
+                    'n' => out.push('\n'),
+                    't' => out.push('\t'),
+                    'r' => {}
+                    'u' => {
+                        let unit = |chars: &mut std::str::Chars| {
+                            u32::from_str_radix(&chars.take(4).collect::<String>(), 16).ok()
+                        };
+                        let mut code = unit(&mut chars)?;
+                        // Characters outside the first plane are written as two halves.
+                        if (0xD800..0xDC00).contains(&code) && chars.as_str().starts_with("\\u") {
+                            chars.nth(1);
+                            let low = unit(&mut chars).filter(|low| (0xDC00..0xE000).contains(low))?;
+                            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                        }
+                        out.extend(char::from_u32(code));
+                    }
+                    other => out.push(other),
+                },
+                _ => out.push(c),
+            }
+        }
+        return None;
+    }
+    None
+}
+
+/// Groups equal text, ignoring case and spacing. Numbers and long hex codes count as the same, so a
+/// template sent over and over with a new number each time is seen to repeat.
 pub fn key(text: &str) -> i64 {
     let normal = text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    let hash = sha256::Hash::hash(normal.as_bytes());
+    let hash = sha256::Hash::hash(template(&normal).as_bytes());
     i64::from_le_bytes(hash.as_byte_array()[..8].try_into().unwrap())
+}
+
+/// Replaces each number, and each hex code of 8 or more characters, with `#`.
+fn template(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let run = rest.bytes().take_while(u8::is_ascii_hexdigit).count();
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let hex = run >= 8 && rest[..run].bytes().any(|b| b.is_ascii_digit());
+        let take = if hex { run } else { digits };
+        if take > 0 {
+            out.push('#');
+            rest = &rest[take..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::json_text;
+
+    #[test]
+    fn json_text_reads_escapes() {
+        assert_eq!(json_text(r#"{"text":"Hi \ud83d\ude00\nthere"}"#).as_deref(), Some("Hi \u{1F600}\nthere"));
+        assert_eq!(json_text(r#"{"text":"Hi \ud83d\u0041"}"#), None);
+    }
 }

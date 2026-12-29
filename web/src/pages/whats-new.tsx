@@ -7,7 +7,6 @@ import { Button } from '@/components/button';
 import { FindingRow } from '@/components/finding-row';
 import { ItemList } from '@/components/item-list';
 import { PageTitle } from '@/components/page';
-import { PreviewNotice } from '@/components/picture';
 import { Empty } from '@/components/state';
 import { count } from '@/lib/format';
 import { lastSeen, markSeen } from '@/lib/last-visit';
@@ -39,7 +38,6 @@ export function WhatsNewPage() {
         Clear findings from blocks that arrived after the first scan finished{first !== null && ` at block ${count(first)}`}. Each browser remembers its own
         last visit.
       </p>
-      <PreviewNotice />
       <div className="mb-5 flex flex-wrap gap-2">
         <Button aria-pressed={!all} onClick={() => setAll(false)}>
           Since Your Last Visit

@@ -1,4 +1,4 @@
-use detect::Kind;
+use detect::{Encoding, Kind};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
@@ -36,13 +36,17 @@ codes! {
 }
 
 codes! {
-    /// How the pieces were put together.
+    /// How the pieces were put together. Linked text is split mid-sentence, a thread holds separate
+    /// messages, a series holds one pool's coinbase messages, and siblings spend the same transaction.
     Method {
         SameTransaction = 0 => "same-transaction",
         Checksum = 1 => "checksum",
         List = 2 => "list",
         Spending = 3 => "spending",
         LinkedText = 4 => "linked-text",
+        Thread = 5 => "thread",
+        Series = 6 => "series",
+        Siblings = 7 => "siblings",
     }
 }
 
@@ -67,9 +71,10 @@ pub struct JoinDraft {
     pub method: Method,
     pub kind: Kind,
     pub mime: Option<String>,
-    /// Where the content is inside the joined pieces.
+    /// Where the content is inside the joined pieces, and how it is stored there.
     pub start: u32,
     pub len: u32,
+    pub encoding: Encoding,
     pub preview: String,
     pub pieces: Vec<Piece>,
 }
@@ -90,7 +95,7 @@ pub struct OpenJoin {
     pub data: Vec<u8>,
 }
 
-const COLUMNS: &str = "id, root, hash, height, status, method, kind, mime, start, len, preview";
+const COLUMNS: &str = "id, root, hash, height, status, method, kind, mime, start, len, encoding, preview";
 
 fn load(conn: &Connection, sql: &str, args: impl rusqlite::Params, pieces: bool) -> rusqlite::Result<Vec<Join>> {
     let mut query = conn.prepare_cached(&format!("SELECT {COLUMNS} FROM joins {sql}"))?;
@@ -107,7 +112,8 @@ fn load(conn: &Connection, sql: &str, args: impl rusqlite::Params, pieces: bool)
                 mime: r.get(7)?,
                 start: r.get(8)?,
                 len: r.get(9)?,
-                preview: r.get(10)?,
+                encoding: Encoding::from_code(r.get(10)?).unwrap_or(Encoding::Plain),
+                preview: r.get(11)?,
                 pieces: Vec::new(),
             },
         })
@@ -142,7 +148,7 @@ impl Session<'_> {
             self.delete_join(id)?;
         }
         let new =
-            self.0.prepare_cached("INSERT INTO joins VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")?.insert(params![
+            self.0.prepare_cached("INSERT INTO joins VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")?.insert(params![
                 id,
                 item.root.0,
                 item.hash,
@@ -153,6 +159,7 @@ impl Session<'_> {
                 item.mime,
                 item.start,
                 item.len,
+                item.encoding as u8,
                 item.preview,
             ])?;
         let mut insert = self.0.prepare_cached("INSERT INTO join_pieces VALUES (?, ?, ?, ?, ?, ?, ?)")?;
@@ -168,15 +175,66 @@ impl Session<'_> {
         Ok(())
     }
 
-    pub fn join_from(&self, root: Id, method: Method) -> rusqlite::Result<Option<Join>> {
-        let sql = "WHERE root = ? AND method = ? ORDER BY id LIMIT 1";
-        Ok(load(self.0, sql, params![root.0, method as u8], true)?.pop())
+    /// The item that starts from `root` and was made one of these ways.
+    pub fn join_from(&self, root: Id, methods: &[Method]) -> rusqlite::Result<Option<Join>> {
+        let codes: Vec<String> = methods.iter().map(|m| (*m as u8).to_string()).collect();
+        let sql = format!("WHERE root = ? AND method IN ({}) ORDER BY id LIMIT 1", codes.join(", "));
+        Ok(load(self.0, &sql, [root.0], true)?.pop())
     }
 
-    /// Linked text that already includes a transaction.
-    pub fn text_through(&self, tx: Id) -> rusqlite::Result<Option<Join>> {
-        let sql = "WHERE method = ? AND id IN (SELECT join_id FROM join_pieces WHERE tx = ?) ORDER BY id DESC LIMIT 1";
-        Ok(load(self.0, sql, params![Method::LinkedText as u8, tx.0], true)?.pop())
+    /// The newest item made one of these ways that already includes a transaction.
+    pub fn join_through(&self, tx: Id, methods: &[Method]) -> rusqlite::Result<Option<Join>> {
+        let codes: Vec<String> = methods.iter().map(|m| (*m as u8).to_string()).collect();
+        let sql = format!(
+            "WHERE method IN ({}) AND id IN (SELECT join_id FROM join_pieces WHERE tx = ?) ORDER BY id DESC LIMIT 1",
+            codes.join(", ")
+        );
+        Ok(load(self.0, &sql, [tx.0], true)?.pop())
+    }
+
+    /// Candidates that spend any of the same transactions, other than `not`.
+    pub fn siblings(&self, parents: &[[u8; 32]], not: Id) -> rusqlite::Result<Vec<Id>> {
+        let mut sql = self
+            .0
+            .prepare_cached("SELECT DISTINCT id FROM siblings WHERE parent8 = ? AND id <> ? ORDER BY id LIMIT 8")?;
+        let mut found = Vec::new();
+        for parent in parents.iter().take(4) {
+            for id in sql.query_map(params![short(parent), not.0], |r| r.get(0).map(Id))? {
+                let id = id?;
+                if !found.contains(&id) {
+                    found.push(id);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Remembers a coinbase message beside a pool tag.
+    pub fn put_series(&self, tag: i64, tx: Id) -> rusqlite::Result<()> {
+        self.0.prepare_cached("INSERT INTO series VALUES (?, ?)")?.execute(params![tag, tx.0])?;
+        Ok(())
+    }
+
+    /// The pool's last coinbase message between `after` and `before`.
+    pub fn last_in_series(&self, tag: i64, after: Id, before: Id) -> rusqlite::Result<Option<Id>> {
+        self.0
+            .prepare_cached("SELECT id FROM series WHERE tag = ? AND id >= ? AND id < ? ORDER BY id DESC LIMIT 1")?
+            .query_row(params![tag, after.0, before.0], |r| r.get(0).map(Id))
+            .optional()
+    }
+
+    /// The clear message in a transaction known by its place.
+    pub fn clear_text_in(&self, tx: Id) -> rusqlite::Result<Option<Piece>> {
+        self.0
+            .prepare_cached(
+                "SELECT txid, source, start, len FROM findings
+                 WHERE id >= ?1 AND id < ?2 AND view = 0 AND auto_level = 0 AND kind = 0
+                 ORDER BY len DESC LIMIT 1",
+            )?
+            .query_row(params![tx.0, tx.0 + Id::MAX_N as i64 + 1], |r| {
+                Ok(Piece { tx: Some(tx), txid: r.get(0)?, source: r.get(1)?, start: r.get(2)?, len: r.get(3)? })
+            })
+            .optional()
     }
 
     /// Items that list this transaction but have not found it yet.
