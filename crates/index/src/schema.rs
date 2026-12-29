@@ -6,6 +6,7 @@ pub const PREVIEWS_VERSION: i64 = 2;
 pub const INDEX_ADDED: &str = "
 CREATE INDEX IF NOT EXISTS blocks_unread ON blocks (height) WHERE error IS NOT NULL;
 CREATE INDEX IF NOT EXISTS blocks_version ON blocks (version);
+CREATE INDEX IF NOT EXISTS open_joins_tail8 ON open_joins (substr(tail, 1, 8)) WHERE closed IS NULL;
 ";
 
 pub const INDEX: &str = "

@@ -287,6 +287,20 @@ impl Session<'_> {
         self.read_open("WHERE tail = ? AND closed IS NULL ORDER BY length(data) DESC LIMIT 8", params![tail])
     }
 
+    /// Unfinished files whose last piece is one of these candidates. The candidates are matched by
+    /// their short transaction ID, so no block has to be read to find them.
+    pub fn open_beside(&self, candidates: &[Id]) -> rusqlite::Result<Vec<OpenJoin>> {
+        let mut short_id = self.0.prepare_cached("SELECT txid8 FROM candidates WHERE id = ?")?;
+        let mut found = Vec::new();
+        for id in candidates {
+            let Some(txid8) = short_id.query_row([id.0], |r| r.get::<_, i64>(0)).optional()? else { continue };
+            let tail = txid8.to_le_bytes();
+            let sql = "WHERE substr(tail, 1, 8) = ? AND closed IS NULL ORDER BY length(data) DESC LIMIT 8";
+            found.extend(self.read_open(sql, params![&tail[..]])?);
+        }
+        Ok(found)
+    }
+
     /// The furthest any unfinished version of a file has come.
     pub fn longest_open(&self, root: Id) -> rusqlite::Result<Option<OpenJoin>> {
         Ok(self.read_open("WHERE root = ? ORDER BY length(data) DESC LIMIT 1", params![root.0])?.pop())

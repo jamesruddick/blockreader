@@ -37,6 +37,8 @@ struct Scanned {
     joins: Vec<JoinDraft>,
     /// Notes whose transaction turned up in this block: note ID and position.
     returned: Vec<(i64, u32)>,
+    /// Kept until the block is saved, so joining reads its transactions from memory.
+    block: Option<Arc<Block>>,
 }
 
 enum Pause {
@@ -80,19 +82,23 @@ fn scan_block(height: u32, hash: String, block: &Block, txids: &[Txid], lost: &L
             spends: scan.spends.iter().map(as_bytes).collect(),
         });
     }
-    Scanned { entry: BlockEntry { height, hash, error: None, txs }, joins, returned }
+    Scanned { entry: BlockEntry { height, hash, error: None, txs }, joins, returned, block: None }
 }
 
 fn read_and_scan(source: &BlockSource, lost: &Lost) -> Result<Scanned, ChainError> {
     let (height, hash) = (source.block.height, source.block.hash.to_string());
     match source.read_with_txids() {
-        Ok((block, txids)) => Ok(scan_block(height, hash, &block, &txids, lost)),
+        Ok((block, txids)) => {
+            let scanned = scan_block(height, hash, &block, &txids, lost);
+            Ok(Scanned { block: Some(Arc::new(block)), ..scanned })
+        }
         Err(error @ ChainError::Damaged { .. }) => {
             let error = Some(error.to_string());
             Ok(Scanned {
                 entry: BlockEntry { height, hash, error, txs: Vec::new() },
                 joins: Vec::new(),
                 returned: Vec::new(),
+                block: None,
             })
         }
         Err(error) => Err(error),
@@ -224,7 +230,9 @@ fn follow_reorg(app: &App) -> Result<(), String> {
         return Ok(());
     }
     log!("The chain was reorganized. Going back to block {height}");
-    app.db.rollback(height + 1, |session, damaged| Joiner { app, session }.repair(damaged)).map_err(text)
+    app.db
+        .rollback(height + 1, |session, damaged| Joiner { app, session, recent: &HashMap::new() }.repair(damaged))
+        .map_err(text)
 }
 
 /// Blocks that could not be read may be readable now. Returns whether all of them were tried.
@@ -416,13 +424,15 @@ fn save(app: &App, blocks: &[Scanned]) -> Result<(), String> {
     }
     let (entries, joins): (Vec<&BlockEntry>, Vec<&Vec<JoinDraft>>) =
         blocks.iter().map(|b| (&b.entry, &b.joins)).unzip();
+    let recent: HashMap<u32, Arc<Block>> =
+        blocks.iter().filter_map(|b| Some((b.entry.height, b.block.clone()?))).collect();
     let routine = app.storage.previews() == Previews::All;
     let corrected = |block: &BlockEntry, tx: &TxEntry, f: &detect::Finding| {
         app.corrected(&block.hash, tx.index, f.source, f.start, f.len)
     };
     app.db
         .commit(&entries, DETECTOR_VERSION, routine, corrected, |session| {
-            let joiner = Joiner { app, session };
+            let joiner = Joiner { app, session, recent: &recent };
             entries.iter().zip(&joins).try_for_each(|(block, same)| joiner.block(block, same))?;
             session.prune_open(entries.last().map_or(0, |b| b.height))
         })
@@ -465,7 +475,9 @@ pub fn search_missing(app: &Arc<App>, hash: String) -> Result<(), String> {
     let result = if found.is_empty() {
         Ok(())
     } else {
-        app.db.session(|session| Joiner { app, session }.fill(join, &found)).map_err(|e| describe_sql(&e))
+        app.db
+            .session(|session| Joiner { app, session, recent: &HashMap::new() }.fill(join, &found))
+            .map_err(|e| describe_sql(&e))
     };
     if let Some(search) = &mut lock(&app.progress).search {
         search.finished = true;

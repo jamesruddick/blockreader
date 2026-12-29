@@ -25,13 +25,13 @@ pub fn continues(before: &[u8], after: &[u8]) -> bool {
 
 /// Joins pieces in order. Missing ones are left out. In a thread or series, a message that starts
 /// anew goes on a line of its own, while text split mid-sentence is joined as it was.
-pub fn join_pieces(app: &App, method: Method, pieces: &[Piece]) -> Option<Vec<u8>> {
+pub fn join_pieces(tx_at: impl Fn(Id) -> Option<Transaction>, method: Method, pieces: &[Piece]) -> Option<Vec<u8>> {
     let lines = matches!(method, Method::Thread | Method::Series);
     let mut out = Vec::new();
     let mut last: Vec<u8> = Vec::new();
     for piece in pieces {
         let (Some(tx), Some(source)) = (piece.tx, &piece.source) else { continue };
-        let bytes = piece_bytes(&app.tx(tx)?, source, piece.start, piece.len)?;
+        let bytes = piece_bytes(&tx_at(tx)?, source, piece.start, piece.len)?;
         if lines && !out.is_empty() && !continues(&last, &bytes) {
             out.push(b'\n');
         }
@@ -52,7 +52,7 @@ impl App {
     }
 
     pub fn join_content(&self, item: &JoinDraft) -> Option<Vec<u8>> {
-        let data = join_pieces(self, item.method, &item.pieces)?;
+        let data = join_pieces(|id| self.tx(id), item.method, &item.pieces)?;
         let end = (item.start as usize + item.len as usize).min(data.len());
         decode::content(data.get(item.start as usize..end)?, item.encoding)
     }

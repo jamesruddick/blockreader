@@ -1,8 +1,10 @@
 //! Puts split content back together while blocks are being saved.
 
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bitcoin::Txid;
+use bitcoin::{Block, Transaction, Txid};
 use detect::file::FileType;
 use detect::finding::{Encoding, Kind, Level, Reason, View};
 use detect::join::{self, Progress, assess, content_hash};
@@ -140,9 +142,18 @@ fn pool_tag(entry: &TxEntry) -> Option<i64> {
 pub struct Joiner<'a> {
     pub app: &'a App,
     pub session: &'a Session<'a>,
+    /// Blocks just scanned, so their transactions need not be read from disk again.
+    pub recent: &'a HashMap<u32, Arc<Block>>,
 }
 
 impl Joiner<'_> {
+    fn tx(&self, id: Id) -> Option<Transaction> {
+        match self.recent.get(&id.height()) {
+            Some(block) => block.txdata.get(id.tx() as usize).cloned(),
+            None => self.app.tx(id),
+        }
+    }
+
     pub fn block(&self, block: &BlockEntry, same: &[JoinDraft]) -> Result<()> {
         for item in same {
             self.session.put_join(None, item)?;
@@ -164,11 +175,8 @@ impl Joiner<'_> {
                 }
             }
             let siblings = self.session.siblings(&entry.spends, id)?;
-            for &sibling in &siblings {
-                let Some(txid) = self.app.tx(sibling).map(|tx| as_bytes(&tx.compute_txid())) else { continue };
-                for open in self.session.open_at(&txid)? {
-                    self.extend(&open, id, entry.txid, Method::Siblings)?;
-                }
+            for open in self.session.open_beside(&siblings)? {
+                self.extend(&open, id, entry.txid, Method::Siblings)?;
             }
             for &(source, start, len) in &candidate.open {
                 self.start(id, entry.txid, source, start, len, &siblings)?;
@@ -193,7 +201,7 @@ impl Joiner<'_> {
     /// Remembers a file whose end is missing, and shows it as incomplete. Transactions sent beside
     /// it may already hold the rest.
     fn start(&self, id: Id, txid: [u8; 32], source: Source, start: u32, len: u32, siblings: &[Id]) -> Result<()> {
-        let Some(tx) = self.app.tx(id) else { return Ok(()) };
+        let Some(tx) = self.tx(id) else { return Ok(()) };
         let name = source.to_string();
         let Some(data) = piece_bytes(&tx, &name, start, len).filter(|d| d.len() <= MAX_OPEN_DATA) else {
             return Ok(());
@@ -202,7 +210,7 @@ impl Joiner<'_> {
         let open = OpenJoin { root: id, tail: txid, height: id.height(), pieces: vec![piece], data };
         self.keep_open(open.clone())?;
         for &sibling in siblings {
-            let Some(other) = self.app.tx(sibling) else { continue };
+            let Some(other) = self.tx(sibling) else { continue };
             self.extend(&open, sibling, as_bytes(&other.compute_txid()), Method::Siblings)?;
         }
         Ok(())
@@ -251,7 +259,7 @@ impl Joiner<'_> {
         if open.pieces.len() >= MAX_PIECES || open.pieces.iter().any(|p| p.txid == txid) {
             return Ok(());
         }
-        let Some(tx) = self.app.tx(id) else { return Ok(()) };
+        let Some(tx) = self.tx(id) else { return Ok(()) };
         let Some(previous) = open.pieces.last().and_then(|p| p.source.as_ref()?.parse::<Source>().ok()) else {
             return Ok(());
         };
@@ -352,7 +360,7 @@ impl Joiner<'_> {
 
     fn fetch(&self, txid: &[u8; 32]) -> Result<Option<Fetched>> {
         for id in self.session.candidates(txid)? {
-            let Some(tx) = self.app.tx(id).filter(|tx| as_bytes(&tx.compute_txid()) == *txid) else { continue };
+            let Some(tx) = self.tx(id).filter(|tx| as_bytes(&tx.compute_txid()) == *txid) else { continue };
             let Some((source, start, len)) = join::payload(&tx) else { continue };
             let Some(data) = stream(&tx, source).map(|s| s.data) else { continue };
             return Ok(Some((id, source.to_string(), start as u32, data[start..start + len].to_vec())));
@@ -383,7 +391,7 @@ impl Joiner<'_> {
 
     /// The bytes of a piece of text, to compare it with its neighbors.
     fn text_of(&self, piece: &Piece) -> Option<Vec<u8>> {
-        piece_bytes(&self.app.tx(piece.tx?)?, piece.source.as_deref()?, piece.start, piece.len)
+        piece_bytes(&self.tx(piece.tx?)?, piece.source.as_deref()?, piece.start, piece.len)
     }
 
     /// Adds a piece to a chain of text unless it only repeats the last one.
@@ -441,7 +449,7 @@ impl Joiner<'_> {
 
     fn save_series(&self, old: Option<Join>, pieces: Vec<Piece>) -> Result<()> {
         let Some(root) = pieces.first().and_then(|p| p.tx) else { return Ok(()) };
-        let Some(data) = join_pieces(self.app, Method::Series, &pieces) else { return Ok(()) };
+        let Some(data) = join_pieces(|id| self.tx(id), Method::Series, &pieces) else { return Ok(()) };
         self.replace(old, &draft(root, Method::Series, Status::Likely, pieces, &data, Range::plain(0, data.len())))
     }
 
@@ -452,7 +460,7 @@ impl Joiner<'_> {
         let Some(texts) = texts else { return Ok(()) };
         let split = texts.windows(2).all(|w| continues(&w[0], &w[1]));
         let method = if split { Method::LinkedText } else { Method::Thread };
-        let Some(data) = join_pieces(self.app, method, &pieces) else { return Ok(()) };
+        let Some(data) = join_pieces(|id| self.tx(id), method, &pieces) else { return Ok(()) };
         self.replace(old, &draft(root, method, Status::Likely, pieces, &data, Range::plain(0, data.len())))
     }
 
@@ -489,13 +497,13 @@ impl Joiner<'_> {
     pub fn fill(&self, mut join: Join, found: &[(Id, [u8; 32])]) -> Result<()> {
         for piece in join.item.pieces.iter_mut().filter(|p| p.tx.is_none()) {
             let Some((id, _)) = found.iter().find(|(_, txid)| *txid == piece.txid) else { continue };
-            let Some(tx) = self.app.tx(*id) else { continue };
+            let Some(tx) = self.tx(*id) else { continue };
             let Some((source, start, len)) = join::payload(&tx) else { continue };
             piece.tx = Some(*id);
             (piece.source, piece.start, piece.len) = (Some(source.to_string()), start as u32, len as u32);
         }
         let pieces = join.item.pieces.clone();
-        let Some(data) = join_pieces(self.app, Method::List, &pieces) else { return Ok(()) };
+        let Some(data) = join_pieces(|id| self.tx(id), Method::List, &pieces) else { return Ok(()) };
         let item = self.judge_list(join.item.root, pieces, &data);
         self.replace(Some(join), &item)
     }
