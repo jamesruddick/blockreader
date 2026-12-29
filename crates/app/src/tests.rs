@@ -831,13 +831,29 @@ fn every_key_and_phrase_is_listed_once() {
     node.add(vec![say(some_txid(3), &format!("again {wif}"))]);
     node.add(vec![say(some_txid(4), &"7f".repeat(32))]);
     node.add(vec![say(some_txid(5), &format!("write this down\n{}\nand keep it safe", phrase.replace(' ', "\n")))]);
+    // Keys further in than a preview reaches, and keys in Base64, are listed too.
+    let long = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor \
+                acoustic avoid letter advice cage absurd amount doctor acoustic bless";
+    let story = format!("{} Here is everything I saved: {long}", "A note to whoever reads this one day. ".repeat(8));
+    node.add(vec![inscription(some_txid(6), "text/plain", story.as_bytes())]);
+    let other = bitcoin::PrivateKey::new(
+        bitcoin::secp256k1::SecretKey::from_slice(&[7; 32]).unwrap(),
+        bitcoin::NetworkKind::Main,
+    )
+    .to_wif();
+    let post = format!("pwb1:post:{}", base64(format!(r#"{{"v":1,"text":"my key is {other}"}}"#).as_bytes()));
+    node.add(vec![say(some_txid(7), &post)]);
     let app = node.scanned();
     let client = Client::new(&app);
     let reply = client.get("/api/keys");
     assert_eq!(reply.status, 200);
     assert!(reply.head.contains("attachment; filename=\"keys.txt\""), "{}", reply.head);
     let text = String::from_utf8(reply.body).unwrap();
-    assert_eq!(text.lines().collect::<Vec<_>>(), [wif.as_str(), phrase, &"7f".repeat(32)]);
+    let mut listed: Vec<&str> = text.lines().collect();
+    let mut expected = [wif.as_str(), phrase, &"7f".repeat(32), long, &other];
+    listed.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(listed, expected);
 }
 
 #[test]
@@ -858,4 +874,26 @@ fn lookups_recognize_what_was_typed() {
         some_txid(12345).to_string()
     );
     assert!(client.get("/api/lookup?q=hello").json()["block"].is_null());
+}
+
+#[test]
+fn text_spread_over_inputs_is_read_as_one() {
+    let lines = [
+        "09:30 < alice> the first part of a long conversation that was kept on the chain",
+        "09:31 < bob> and the second part, carried by the next input of the same transaction",
+        "09:32 < alice> with the third part closing it, after a signature like the others",
+    ];
+    let mut spender = tx(&[(some_txid(1), 0), (some_txid(1), 1), (some_txid(1), 2)], vec![change(1)]);
+    for (input, line) in spender.input.iter_mut().zip(lines) {
+        let text = bitcoin::script::PushBytesBuf::try_from(line.as_bytes().to_vec()).unwrap();
+        input.script_sig = Builder::new().push_slice(text).push_slice([0u8; 20]).into_script();
+    }
+    let mut node = Node::new();
+    node.add(vec![spender]);
+    let app = node.scanned();
+    let (joins, _) = app.db.joins(None, 10).unwrap();
+    assert_eq!(joins.len(), 1);
+    let join = app.db.join(&joins[0].item.hash).unwrap().unwrap();
+    assert_eq!((join.item.method, join.item.pieces.len()), (Method::SameTransaction, 3));
+    assert_eq!(String::from_utf8(app.join_content(&join.item).unwrap()).unwrap(), lines.concat());
 }

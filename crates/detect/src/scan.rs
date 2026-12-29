@@ -172,14 +172,35 @@ fn unwrapped(source: Source, start: usize, len: usize, encoding: Encoding, conte
     }
     // Posts are often JSON with the words in one field.
     let shown = text::json_text(text).unwrap_or_else(|| text.to_owned());
-    let verdict = match signed::armor(&shown) {
-        Some(reason) => Verdict { level: Level::Clear, reason, count: 0 },
-        None => text::judge(&shown, true)?,
+    let key = keys::recognize(&shown).into_iter().max_by_key(|hit| hit.level == Level::Clear);
+    if let Some(hit) = key {
+        finding.kind = hit.kind;
+    }
+    let verdict = match (key, signed::armor(&shown)) {
+        (Some(hit), _) => Verdict { level: hit.level, reason: hit.reason, count: hit.count },
+        (None, Some(reason)) => Verdict { level: Level::Clear, reason, count: 0 },
+        (None, None) => text::judge(&shown, true)?,
     };
     (finding.level, finding.reason, finding.count) = (verdict.level, verdict.reason, verdict.count);
     finding.preview = text::preview(shown.as_bytes(), PREVIEW_CHARS);
     finding.text_key = Some(text::key(&shown));
     Some(finding)
+}
+
+/// Drops the length in front of text in a record, which can read as a stray character: one byte in
+/// older Counterparty records, and CBOR heads in newer ones, sometimes after an empty item.
+fn without_length(mut part: &[u8]) -> &[u8] {
+    const EMPTY_TEXT: u8 = 0x60;
+    while part.len() > 1 && part[0] == EMPTY_TEXT {
+        part = &part[1..];
+    }
+    let rest = |skip: usize| part.len().checked_sub(skip);
+    match part {
+        [len, ..] if Some(*len as usize) == rest(1) => &part[1..],
+        [0x40..=0x57 | 0x60..=0x77, ..] if Some((part[0] & 31) as usize) == rest(1) => &part[1..],
+        [0x58 | 0x78, len, ..] if Some(*len as usize) == rest(2) => &part[2..],
+        _ => part,
+    }
 }
 
 /// Posts are often sent twice: as encoded JSON, and as plain text that repeats its start. The plain
@@ -481,7 +502,7 @@ impl Scanner<'_> {
         let best = text::runs(body, 4)
             .into_iter()
             .filter_map(|r| {
-                let part = &body[r.start..r.start + r.len];
+                let part = without_length(&body[r.start..r.start + r.len]);
                 let verdict = text::judge(&String::from_utf8_lossy(part), name == counterparty::BROADCAST)?;
                 Some((verdict, part))
             })
@@ -591,7 +612,8 @@ impl Scanner<'_> {
             .iter()
             .any(|(f, _)| f.view == View::Stamps || matches!(f.source, Source::Outputs { .. } | Source::Counterparty));
         if let Some(stream) = stream(self.tx, source).filter(|_| !explained) {
-            let finding = Finding {
+            let protocol = markers::key_protocol(&stream.data);
+            let mut finding = Finding {
                 view: View::Discoveries,
                 level: Level::Possible,
                 kind: Kind::Data,
@@ -607,6 +629,9 @@ impl Scanner<'_> {
                 links: Links::default(),
                 parts: 1,
             };
+            if let Some(name) = protocol {
+                (finding.level, finding.reason, finding.preview) = (Level::Repeated, Reason::Marker, name.to_owned());
+            }
             self.add(finding, &stream);
         }
     }

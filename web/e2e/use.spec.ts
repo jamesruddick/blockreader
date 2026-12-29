@@ -300,3 +300,10 @@ test('a new scan keeps the notes', async ({ page, request }) => {
   await expect.poll(async () => (await findingIn(request, 141))?.note?.body, { timeout: 30_000 }).toBe('Written second');
   await expect.poll(async () => (await findingIn(request, 140))?.corrected).toBe(true);
 });
+
+test('the keys found can be downloaded from settings', async ({ page }) => {
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Private Keys and Phrases' })).toBeVisible();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Download keys.txt' }).click()]);
+  expect(file.suggestedFilename()).toBe('keys.txt');
+});

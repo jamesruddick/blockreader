@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { send, url } from '@/api/client';
 import { refreshStatus, useStatus } from '@/api/status';
 import type { Status } from '@/api/types';
-import { Button } from '@/components/button';
+import { Button, buttonClass } from '@/components/button';
 import { Disclosure } from '@/components/disclosure';
 import { ExportLinks } from '@/components/export-links';
 import { Icon } from '@/components/icon';
@@ -155,11 +155,14 @@ export function SettingsPage() {
         }>
         <ExportLinks label="Bookmarks and Notes" query={{ what: 'notes' }} />
       </Topic>
-      <p className="mt-6 text-xs text-faint">
-        <a href={url('/keys')} download>
-          keys.txt
+      <Topic
+        title="Private Keys and Phrases"
+        intro="Every private key and mnemonic phrase found so far, at any level, in one text file. Each is listed once, one per line.">
+        <a href={url('/keys')} download className={buttonClass()}>
+          <Icon name="download" className="size-4" />
+          Download keys.txt
         </a>
-      </p>
+      </Topic>
     </>
   );
 }

@@ -8,8 +8,8 @@ use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
-use detect::{Kind, Level, View, keys};
-use index::Filter;
+use detect::{Kind, Level, View, keys, text};
+use index::{Filter, Row};
 use tokio::sync::mpsc::{Sender, channel};
 use tokio_stream::wrappers::ReceiverStream;
 
@@ -17,6 +17,15 @@ use super::Server;
 use crate::state::App;
 
 const BATCH: usize = 500;
+
+/// The keys in a finding, read from its whole content, as a preview can cut a key short or leave
+/// out one further in. Posts often wrap their words in JSON.
+fn keys_in(app: &App, row: &Row) -> Vec<String> {
+    let content = app.finding_content(row);
+    let text = content.as_deref().map_or_else(|| row.preview.clone().into(), String::from_utf8_lossy);
+    let text = text::json_text(&text).unwrap_or_else(|| text.into_owned());
+    keys::written(&text)
+}
 
 /// A finding's text can hold more than its key, such as a whole inscription, so the key is taken
 /// out of it. The same key can turn up in many blocks; each is listed once.
@@ -38,7 +47,7 @@ fn write(app: &App, out: &Sender<std::io::Result<Bytes>>) -> Result<(), Box<dyn 
         loop {
             let page = app.db.findings(&filter)?;
             let mut text = String::new();
-            for key in page.rows.iter().flat_map(|row| keys::written(&row.preview)) {
+            for key in page.rows.iter().flat_map(|row| keys_in(app, row)) {
                 if seen.insert(hasher.hash_one(&key)) {
                     text += &key;
                     text.push('\n');

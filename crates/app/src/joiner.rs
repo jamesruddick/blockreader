@@ -9,7 +9,7 @@ use detect::join::{self, Progress, assess, content_hash};
 use detect::{Finding, Source, decode, stream, text};
 use index::{BlockEntry, Id, Join, JoinDraft, Method, OpenJoin, Piece, Session, SqlError, Status, TxEntry};
 
-use crate::content::{as_bytes, join_pieces, piece_bytes};
+use crate::content::{as_bytes, continues, join_pieces, piece_bytes};
 use crate::log;
 use crate::state::App;
 
@@ -22,6 +22,8 @@ const MAX_OPEN_DATA: usize = 8 * 1024 * 1024;
 const MAX_BRANCHES: usize = 16;
 /// Time allowed for one join, so a false lead cannot hold up the scan.
 const MAX_TIME: Duration = Duration::from_secs(20);
+/// Shortest text in one input that is joined with the others, so a stray word is left alone.
+const MIN_INPUT_TEXT: usize = 64;
 /// Ways an unfinished file can be shown while it waits for its next piece.
 const OPEN_METHODS: [Method; 2] = [Method::Spending, Method::Siblings];
 const TEXT_METHODS: [Method; 2] = [Method::LinkedText, Method::Thread];
@@ -58,6 +60,31 @@ pub fn same_transaction(root: Id, txid: [u8; 32], finding: &Finding, data: &[u8]
         preview: finding.preview.clone(),
         pieces: vec![Piece { tx: Some(root), txid, source: Some(source), start: finding.start, len: finding.len }],
     })
+}
+
+/// Text spread over a transaction's inputs, with signatures in between, read as one document.
+pub fn input_text(root: Id, txid: [u8; 32], findings: &[Finding], data: &[u8]) -> Option<JoinDraft> {
+    let piece = |f: &&Finding| {
+        f.source == Source::Inputs
+            && f.view == View::Discoveries
+            && f.kind == Kind::Text
+            && f.level == Level::Clear
+            && f.len as usize >= MIN_INPUT_TEXT
+    };
+    let mut parts: Vec<&Finding> = findings.iter().filter(piece).collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    parts.sort_by_key(|f| f.start);
+    let mut joined = Vec::new();
+    let mut pieces = Vec::new();
+    for f in parts {
+        joined.extend_from_slice(data.get(f.start as usize..f.end() as usize)?);
+        let source = Some(f.source.to_string());
+        pieces.push(Piece { tx: Some(root), txid, source, start: f.start, len: f.len });
+    }
+    let range = Range::plain(0, joined.len());
+    Some(draft(root, Method::SameTransaction, Status::Likely, pieces, &joined, range))
 }
 
 /// Where the content is in the joined bytes, and how it is stored there.
@@ -103,17 +130,6 @@ fn draft(root: Id, method: Method, status: Status, pieces: Vec<Piece>, data: &[u
         preview: if readable { text::preview(&content, detect::PREVIEW_CHARS) } else { String::new() },
         pieces,
     }
-}
-
-/// Whether text in one transaction carries on from the text before it, rather than starting anew.
-fn continues(before: &[u8], after: &[u8]) -> bool {
-    let end = before.trim_ascii_end();
-    let start = after.trim_ascii_start();
-    let open_end = ["...", "\u{2026}", ",", ";", "-", ":"].iter().any(|m| end.ends_with(m.as_bytes()));
-    let open_start = start.starts_with(b"...") || start.starts_with("\u{2026}".as_bytes());
-    let mid_sentence = before.last().is_some_and(|b| b.is_ascii_alphanumeric() || *b == b' ')
-        && after.first().is_some_and(u8::is_ascii_lowercase);
-    open_end || open_start || mid_sentence
 }
 
 /// The pool tag in a coinbase, which names who mined the block.
@@ -482,19 +498,5 @@ impl Joiner<'_> {
         let Some(data) = join_pieces(self.app, Method::List, &pieces) else { return Ok(()) };
         let item = self.judge_list(join.item.root, pieces, &data);
         self.replace(Some(join), &item)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::continues;
-
-    #[test]
-    fn text_that_carries_on_is_told_from_new_messages() {
-        assert!(continues(b"I believe that Thy Divine Son became man, ...", b"...and died for our sins"));
-        assert!(continues(b"The quick brown fo", b"x jumps over"));
-        assert!(continues(b"The quick brown ", b"fox jumps over"));
-        assert!(!continues(b"Happy birthday!", b"Happy new year!"));
-        assert!(!continues(b"Credit my account", b"Credit me Walahor"));
     }
 }

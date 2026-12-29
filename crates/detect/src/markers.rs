@@ -222,6 +222,14 @@ pub fn is_protocol_data(data: &[u8]) -> bool {
     is_protocol(&head)
 }
 
+/// Protocols that store records in fake public keys without scrambling them, by their marker.
+const KEY_PROTOCOLS: &[(&[u8], &str)] = &[(b"CHANCECO", "Chancecoin")];
+
+/// The protocol whose marker is in data read from fake public keys.
+pub fn key_protocol(data: &[u8]) -> Option<&'static str> {
+    KEY_PROTOCOLS.iter().find(|(marker, _)| data.windows(marker.len()).any(|w| w == *marker)).map(|(_, name)| *name)
+}
+
 /// The start of an Atomicals mint, which carries fixed field names and codes.
 pub fn is_atomical(script: &[u8]) -> bool {
     script.windows(7).any(|w| w == b"\x00\x63\x04atom")

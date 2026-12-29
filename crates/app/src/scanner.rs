@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 
 use bitcoin::{Block, Txid};
 use chain::{BlockSource, ChainError};
-use detect::{DETECTOR_VERSION, scan_tx, stream};
+use detect::{DETECTOR_VERSION, Source, scan_tx, stream};
 use index::{BlockEntry, Id, JoinDraft, TxEntry};
 use rayon::prelude::*;
 
 use crate::config::ScanTo;
 use crate::content::as_bytes;
-use crate::joiner::{Joiner, same_transaction};
+use crate::joiner::{Joiner, input_text, same_transaction};
 use crate::log;
 use crate::state::{App, Search, Stage, lock};
 use crate::storage::{Previews, Verdict};
@@ -67,6 +67,10 @@ fn scan_block(height: u32, hash: String, block: &Block, txids: &[Txid], lost: &L
         for finding in scan.findings.iter().filter(|f| f.parts >= 2) {
             let data = stream(tx, finding.source).map(|s| s.data).unwrap_or_default();
             joins.extend(same_transaction(Id::new(height, index, 0), txid, finding, &data));
+        }
+        if scan.findings.iter().filter(|f| f.source == Source::Inputs).nth(1).is_some() {
+            let data = stream(tx, Source::Inputs).map(|s| s.data).unwrap_or_default();
+            joins.extend(input_text(Id::new(height, index, 0), txid, &scan.findings, &data));
         }
         txs.push(TxEntry {
             index,

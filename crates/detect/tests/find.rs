@@ -602,3 +602,23 @@ fn mentions_of_transactions_are_not_lists() {
     let scan = scan_tx(&with_change(in_addresses(text.as_bytes())));
     assert!(scan.candidate.is_none_or(|c| c.list.is_empty()));
 }
+
+#[test]
+fn lengths_in_front_of_counterparty_text_are_dropped() {
+    let input = some_txid(31);
+    let title = "Infinite Infinity Light of God Technology";
+    let address = "https://example.com/t/399569.json";
+    let older = [&[22u8][..], &[1; 18], &[title.len() as u8], title.as_bytes()].concat();
+    let newer = [&[22u8][..], &[1; 18], &[0x60, 0x58, address.len() as u8], address.as_bytes()].concat();
+    for (message, text) in [(older, title), (newer, address)] {
+        let found = only(&tx(&[(input, 0)], vec![change(1), counterparty_return(input, &message)]));
+        assert_eq!(found.preview, format!("Asset issuance: {text}"));
+    }
+}
+
+#[test]
+fn chancecoin_records_are_routine() {
+    let record = [&b"CHANCECO"[..], &[0, 0, 0, 40, 0, 0, 0, 0, 0x05, 0xF5, 0xE1, 0], &[0xCC; 40]].concat();
+    let found = only(&with_change(in_keys(&record)));
+    assert_eq!((found.level, found.reason, found.preview.as_str()), (Level::Repeated, Reason::Marker, "Chancecoin"));
+}
