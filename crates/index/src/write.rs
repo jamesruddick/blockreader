@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use detect::{Candidate, Finding, Level, Reason, View};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use crate::{COMMON_BLOCKS, Db, Id, Join, SECTION, Session, lock};
+use crate::{COMMON_BLOCKS, Db, Handles, Id, Join, SECTION, Session, lock};
 
 pub struct TxEntry {
     pub index: u32,
@@ -28,12 +28,18 @@ pub(crate) fn short(txid: &[u8]) -> i64 {
     i64::from_le_bytes(txid[..8].try_into().unwrap())
 }
 
-fn mime_id(tx: &Transaction, name: &str) -> rusqlite::Result<i64> {
-    let found = tx.prepare_cached("SELECT id FROM mimes WHERE name = ?")?.query_row([name], |r| r.get(0)).optional()?;
-    match found {
-        Some(id) => Ok(id),
-        None => tx.prepare_cached("INSERT INTO mimes (name) VALUES (?)")?.insert([name]),
+/// A few dozen types cover nearly every inscription, so each is looked up once per commit.
+fn mime_id<'a>(tx: &Transaction, known: &mut HashMap<&'a str, i64>, name: &'a str) -> rusqlite::Result<i64> {
+    if let Some(&id) = known.get(name) {
+        return Ok(id);
     }
+    let found = tx.prepare_cached("SELECT id FROM mimes WHERE name = ?")?.query_row([name], |r| r.get(0)).optional()?;
+    let id = match found {
+        Some(id) => id,
+        None => tx.prepare_cached("INSERT INTO mimes (name) VALUES (?)")?.insert([name])?,
+    };
+    known.insert(name, id);
+    Ok(id)
 }
 
 fn add_density(tx: &Transaction, counts: Counts) -> rusqlite::Result<()> {
@@ -90,8 +96,16 @@ fn demote(tx: &Transaction, key: i64, counts: &mut Counts) -> rusqlite::Result<(
 fn add_previews(previews: &mut Connection, blocks: &[&BlockEntry], routine: bool) -> rusqlite::Result<()> {
     let tx = previews.transaction()?;
     {
-        let mut main = tx.prepare_cached("INSERT OR REPLACE INTO main (rowid, text) VALUES (?, ?)")?;
-        let mut rest = tx.prepare_cached("INSERT OR REPLACE INTO routine (rowid, text) VALUES (?, ?)")?;
+        // A save that failed after its previews were kept leaves them behind. Clearing each block
+        // once is far cheaper than asking the search index to replace every row.
+        for table in ["main", "routine"] {
+            let mut clear = tx.prepare_cached(&format!("DELETE FROM {table} WHERE rowid >= ? AND rowid < ?"))?;
+            for block in blocks {
+                clear.execute([Id::first_in(block.height).0, Id::first_in(block.height + 1).0])?;
+            }
+        }
+        let mut main = tx.prepare_cached("INSERT INTO main (rowid, text) VALUES (?, ?)")?;
+        let mut rest = tx.prepare_cached("INSERT INTO routine (rowid, text) VALUES (?, ?)")?;
         for (block, entry) in blocks.iter().flat_map(|b| b.txs.iter().map(move |t| (b, t))) {
             for (n, finding) in entry.findings.iter().enumerate() {
                 if finding.view == View::Discoveries || finding.preview.is_empty() {
@@ -109,6 +123,72 @@ fn add_previews(previews: &mut Connection, blocks: &[&BlockEntry], routine: bool
     tx.commit()
 }
 
+/// Saves the findings, progress and counts of each block.
+fn add_blocks(
+    tx: &Transaction,
+    blocks: &[&BlockEntry],
+    version: u32,
+    corrected: &impl Fn(&BlockEntry, &TxEntry, &Finding) -> Option<Level>,
+) -> rusqlite::Result<()> {
+    let mut mimes = HashMap::new();
+    for block in blocks {
+        let mut counts = Counts::new();
+        let common = count_text(tx, block, &mut counts)?;
+        let mut insert =
+            tx.prepare_cached("INSERT INTO findings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")?;
+        let mut search = tx.prepare_cached("INSERT INTO search (rowid, preview) VALUES (?, ?)")?;
+        let mut candidate = tx.prepare_cached("INSERT INTO candidates VALUES (?, ?, ?)")?;
+        for entry in &block.txs {
+            for (n, finding) in entry.findings.iter().enumerate().take(Id::MAX_N) {
+                let id = Id::new(block.height, entry.index, n as u32).0;
+                let text_key = finding.text_key.filter(|_| finding.level != Level::Repeated);
+                let is_common = text_key.is_some_and(|k| common.contains(&k));
+                let auto = if is_common { Level::Repeated } else { finding.level };
+                let reason = if is_common { Reason::Common } else { finding.reason };
+                let chosen = corrected(block, entry, finding);
+                let level = chosen.unwrap_or(auto);
+                let listed = finding.view == View::Discoveries && !finding.preview.is_empty();
+                insert.execute(params![
+                    id,
+                    entry.txid,
+                    finding.view as u8,
+                    level as u8,
+                    auto as u8,
+                    chosen.is_some(),
+                    finding.kind as u8,
+                    finding.mime.as_deref().map(|m| mime_id(tx, &mut mimes, m)).transpose()?,
+                    finding.source.to_string(),
+                    finding.start,
+                    finding.len,
+                    finding.encoding as u8,
+                    reason as u8,
+                    finding.count,
+                    listed.then_some(&finding.preview),
+                    text_key,
+                    finding.link,
+                ])?;
+                if listed {
+                    search.execute(params![id, finding.preview])?;
+                }
+                *counts.entry((finding.view as u8, level as u8, block.height / SECTION)).or_default() += 1;
+            }
+            if let Some(c) = &entry.candidate {
+                candidate.execute(params![Id::new(block.height, entry.index, 0).0, short(&entry.txid), c.flags])?;
+            }
+        }
+        // A block that could not be read before is replaced.
+        tx.prepare_cached("DELETE FROM blocks WHERE height = ? AND error IS NOT NULL")?.execute([block.height])?;
+        tx.prepare_cached("INSERT INTO blocks VALUES (?, ?, ?, ?)")?.execute(params![
+            block.height,
+            block.hash,
+            version,
+            block.error
+        ])?;
+        add_density(tx, counts)?;
+    }
+    Ok(())
+}
+
 impl Db {
     /// Saves findings and progress together, so stopping at any point loses and repeats nothing.
     ///
@@ -122,68 +202,19 @@ impl Db {
         join: impl FnOnce(&Session) -> rusqlite::Result<()>,
     ) -> rusqlite::Result<()> {
         let mut writer = lock(&self.writer);
-        // Previews go first: extra ones are harmless and are cleared on the next start.
-        if let Some(previews) = &mut writer.previews {
-            add_previews(previews, blocks, routine_previews)?;
-        }
-        let tx = writer.index.transaction()?;
-        for block in blocks {
-            let mut counts = Counts::new();
-            let common = count_text(&tx, block, &mut counts)?;
-            let mut insert =
-                tx.prepare_cached("INSERT INTO findings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")?;
-            let mut search = tx.prepare_cached("INSERT INTO search (rowid, preview) VALUES (?, ?)")?;
-            let mut candidate = tx.prepare_cached("INSERT INTO candidates VALUES (?, ?, ?)")?;
-            for entry in &block.txs {
-                for (n, finding) in entry.findings.iter().enumerate().take(Id::MAX_N) {
-                    let id = Id::new(block.height, entry.index, n as u32).0;
-                    let text_key = finding.text_key.filter(|_| finding.level != Level::Repeated);
-                    let is_common = text_key.is_some_and(|k| common.contains(&k));
-                    let auto = if is_common { Level::Repeated } else { finding.level };
-                    let reason = if is_common { Reason::Common } else { finding.reason };
-                    let chosen = corrected(block, entry, finding);
-                    let level = chosen.unwrap_or(auto);
-                    let listed = finding.view == View::Discoveries && !finding.preview.is_empty();
-                    insert.execute(params![
-                        id,
-                        entry.txid,
-                        finding.view as u8,
-                        level as u8,
-                        auto as u8,
-                        chosen.is_some(),
-                        finding.kind as u8,
-                        finding.mime.as_deref().map(|m| mime_id(&tx, m)).transpose()?,
-                        finding.source.to_string(),
-                        finding.start,
-                        finding.len,
-                        finding.encoding as u8,
-                        reason as u8,
-                        finding.count,
-                        listed.then_some(&finding.preview),
-                        text_key,
-                        finding.link,
-                    ])?;
-                    if listed {
-                        search.execute(params![id, finding.preview])?;
-                    }
-                    *counts.entry((finding.view as u8, level as u8, block.height / SECTION)).or_default() += 1;
-                }
-                if let Some(c) = &entry.candidate {
-                    candidate.execute(params![Id::new(block.height, entry.index, 0).0, short(&entry.txid), c.flags])?;
-                }
+        let Handles { index, previews } = &mut *writer;
+        std::thread::scope(|scope| {
+            // Previews have their own file, so they are saved alongside. They are kept before the
+            // findings that list them: extra ones are harmless and are cleared on the next start.
+            let previews = previews.as_mut().map(|p| scope.spawn(move || add_previews(p, blocks, routine_previews)));
+            let tx = index.transaction()?;
+            add_blocks(&tx, blocks, version, &corrected)?;
+            join(&Session(&tx))?;
+            if let Some(saving) = previews {
+                saving.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
             }
-            // A block that could not be read before is replaced.
-            tx.prepare_cached("DELETE FROM blocks WHERE height = ? AND error IS NOT NULL")?.execute([block.height])?;
-            tx.prepare_cached("INSERT INTO blocks VALUES (?, ?, ?, ?)")?.execute(params![
-                block.height,
-                block.hash,
-                version,
-                block.error
-            ])?;
-            add_density(&tx, counts)?;
-        }
-        join(&Session(&tx))?;
-        tx.commit()
+            tx.commit()
+        })
     }
 
     /// Runs changes to joined items as one unit.

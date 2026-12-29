@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bitcoin::{Block, BlockHash, Transaction};
 use chain::{BlockRef, Chain, ChainError};
-use detect::Level;
+use detect::{Level, Source};
 use index::{Db, Id};
 use notes::{Entry, Notes, NotesError, Verdict};
 use serde::Serialize;
@@ -235,13 +235,15 @@ impl App {
         Ok(())
     }
 
-    pub fn corrected(&self, hash: &str, tx: u32, field: &str, start: u32, len: u32) -> Option<Level> {
+    pub fn corrected(&self, hash: &str, tx: u32, source: Source, start: u32, len: u32) -> Option<Level> {
         let map = self.corrections.read().unwrap_or_else(PoisonError::into_inner);
         if map.is_empty() {
             return None;
         }
+        let chosen = map.get(&(hash.to_owned(), tx))?;
+        let field = source.to_string();
         let overlaps = |c: &&Chosen| c.field == field && c.start < start + len && start < c.start + c.len;
-        map.get(&(hash.to_owned(), tx))?.iter().find(overlaps).map(|c| c.level)
+        chosen.iter().find(overlaps).map(|c| c.level)
     }
 
     /// Brings the index in line with an entry whose correction may have changed.

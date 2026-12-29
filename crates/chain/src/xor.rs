@@ -27,10 +27,13 @@ impl XorKey {
         }
         let mut key = self.0;
         key.rotate_left((offset % 8) as usize);
-        for chunk in data.chunks_mut(8) {
-            for (byte, k) in chunk.iter_mut().zip(key) {
-                *byte ^= k;
-            }
+        let word = u64::from_ne_bytes(key);
+        let (chunks, rest) = data.as_chunks_mut::<8>();
+        for bytes in chunks {
+            *bytes = (u64::from_ne_bytes(*bytes) ^ word).to_ne_bytes();
+        }
+        for (byte, k) in rest.iter_mut().zip(key) {
+            *byte ^= k;
         }
     }
 }

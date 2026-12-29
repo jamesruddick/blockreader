@@ -5,7 +5,9 @@ use bitcoin::block::Header;
 use bitcoin::consensus::deserialize;
 use bitcoin::constants::genesis_block;
 use bitcoin::hashes::Hash;
-use bitcoin::{Block, BlockHash, Network, Work};
+use bitcoin::{
+    Block, BlockHash, Network, Transaction, TxMerkleNode, Txid, WitnessMerkleNode, Work, Wtxid, merkle_tree,
+};
 use rayon::prelude::*;
 
 use crate::files::{self, Location};
@@ -212,10 +214,38 @@ impl Chain {
 /// The first block that had to follow the witness rules.
 const SEGWIT_HEIGHT: u32 = 481_824;
 
+const WITNESS_MAGIC: [u8; 6] = [0x6a, 0x24, 0xaa, 0x21, 0xa9, 0xed];
+
+fn has_witness(tx: &Transaction) -> bool {
+    tx.input.iter().any(|i| !i.witness.is_empty())
+}
+
+/// The same check as `Block::check_witness_commitment`, but a transaction without witness data
+/// reuses its ID, which is the same, instead of being hashed again.
+fn witness_committed(block: &Block, txids: &[Txid]) -> bool {
+    let Some(coinbase) = block.txdata.first().filter(|tx| tx.is_coinbase()) else { return false };
+    let Some(output) = coinbase
+        .output
+        .iter()
+        .rev()
+        .find(|o| o.script_pubkey.len() >= 38 && o.script_pubkey.as_bytes()[..6] == WITNESS_MAGIC)
+    else {
+        return !block.txdata.iter().any(has_witness);
+    };
+    let witness = &coinbase.input[0].witness;
+    let Some(reserved) = witness.nth(0).filter(|r| witness.len() == 1 && r.len() == 32) else { return false };
+    let wtxids = block.txdata.iter().zip(txids).enumerate().map(|(i, (tx, txid))| match i {
+        0 => Wtxid::all_zeros().to_raw_hash(),
+        _ if has_witness(tx) => tx.compute_wtxid().to_raw_hash(),
+        _ => txid.to_raw_hash(),
+    });
+    let Some(root) = merkle_tree::calculate_root(wtxids).map(WitnessMerkleNode::from) else { return false };
+    Block::compute_witness_commitment(&root, reserved).as_byte_array()[..] == output.script_pubkey.as_bytes()[6..38]
+}
+
 /// Before SegWit, miners already committed to witness data that their blocks did not include.
-fn witness_matches(block: &Block, height: u32) -> bool {
-    let has_witness = || block.txdata.iter().any(|tx| tx.input.iter().any(|i| !i.witness.is_empty()));
-    block.check_witness_commitment() || (height < SEGWIT_HEIGHT && !has_witness())
+fn witness_matches(block: &Block, txids: &[Txid], height: u32) -> bool {
+    witness_committed(block, txids) || (height < SEGWIT_HEIGHT && !block.txdata.iter().any(has_witness))
 }
 
 /// Everything needed to read one block without holding on to the chain.
@@ -230,6 +260,11 @@ pub struct BlockSource {
 impl BlockSource {
     /// Reads and checks the block, trying other copies on disk if the first is damaged.
     pub fn read(&self) -> Result<Block, ChainError> {
+        self.read_with_txids().map(|(block, _)| block)
+    }
+
+    /// Reads and checks the block, with the ID of each transaction, which checking works out anyway.
+    pub fn read_with_txids(&self) -> Result<(Block, Vec<Txid>), ChainError> {
         let mut last = None;
         for location in &self.locations {
             match self.read_from(location) {
@@ -244,7 +279,7 @@ impl BlockSource {
         }
     }
 
-    fn read_from(&self, location: &Location) -> Result<Block, ChainError> {
+    fn read_from(&self, location: &Location) -> Result<(Block, Vec<Txid>), ChainError> {
         let height = self.block.height;
         let damaged = |reason: &str| ChainError::Damaged { height, reason: reason.to_owned() };
         let raw = files::read_at(&self.dir, self.key, location.file, location.offset, location.size as usize)?;
@@ -252,13 +287,15 @@ impl BlockSource {
         if block.block_hash() != self.block.hash {
             return Err(damaged("its header does not match"));
         }
-        if !block.check_merkle_root() {
+        let txids: Vec<Txid> = block.txdata.iter().map(Transaction::compute_txid).collect();
+        let root = merkle_tree::calculate_root(txids.iter().map(|t| t.to_raw_hash())).map(TxMerkleNode::from);
+        if root != Some(block.header.merkle_root) {
             return Err(damaged("its merkle root does not match"));
         }
-        if !witness_matches(&block, height) {
+        if !witness_matches(&block, &txids, height) {
             return Err(damaged("its witness data does not match"));
         }
-        Ok(block)
+        Ok((block, txids))
     }
 }
 
@@ -273,12 +310,27 @@ mod tests {
     #[test]
     fn early_witness_commitments_are_not_damage() {
         let mut block = mine(BlockHash::all_zeros(), 1, b"early", vec![]);
-        assert!(witness_matches(&block, SEGWIT_HEIGHT));
+        let ids = |b: &Block| b.txdata.iter().map(Transaction::compute_txid).collect::<Vec<_>>();
+        assert!(witness_matches(&block, &ids(&block), SEGWIT_HEIGHT));
         let script = [&[0x6a, 0x24, 0xaa, 0x21, 0xa9, 0xed][..], &[7; 32]].concat();
         block.txdata[0].output.push(TxOut { value: Amount::ZERO, script_pubkey: ScriptBuf::from_bytes(script) });
-        assert!(witness_matches(&block, SEGWIT_HEIGHT - 1));
-        assert!(!witness_matches(&block, SEGWIT_HEIGHT));
+        assert!(witness_matches(&block, &ids(&block), SEGWIT_HEIGHT - 1));
+        assert!(!witness_matches(&block, &ids(&block), SEGWIT_HEIGHT));
         block.txdata[0].input[0].witness = Witness::from_slice(&[[0u8; 32]]);
-        assert!(!witness_matches(&block, SEGWIT_HEIGHT - 1));
+        assert!(!witness_matches(&block, &ids(&block), SEGWIT_HEIGHT - 1));
+    }
+
+    #[test]
+    fn reused_ids_check_witnesses_like_the_library() {
+        use crate::testing::{spend, transaction};
+        let paid = || vec![(1000, ScriptBuf::from_bytes(vec![0x51]))];
+        let mut signed = transaction(vec![spend(Txid::all_zeros(), 0)], paid());
+        signed.input[0].witness = Witness::from_slice(&[vec![1; 72], vec![2; 33]]);
+        let plain = transaction(vec![spend(Txid::all_zeros(), 1)], paid());
+        let mut block = mine(BlockHash::all_zeros(), SEGWIT_HEIGHT, b"mixed", vec![plain, signed]);
+        let ids = |b: &Block| b.txdata.iter().map(Transaction::compute_txid).collect::<Vec<_>>();
+        assert!(block.check_witness_commitment() && witness_committed(&block, &ids(&block)));
+        block.txdata[2].input[0].witness = Witness::from_slice(&[vec![3; 72], vec![2; 33]]);
+        assert!(!block.check_witness_commitment() && !witness_committed(&block, &ids(&block)));
     }
 }

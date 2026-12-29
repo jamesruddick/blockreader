@@ -71,7 +71,9 @@ fn open_writer(path: &Path, version: i64, tables: &str) -> rusqlite::Result<Conn
         let conn = Connection::open(path)?;
         conn.busy_timeout(Duration::from_secs(30))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        conn.pragma_update(None, "synchronous", "FULL")?;
+        // Everything here can be scanned again, and progress is saved with each batch. A power cut
+        // can only undo the last batches, which the scan then repeats, so skip a flush per commit.
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
         conn.pragma_update(None, "cache_size", -128 * 1024)?;
         Ok(conn)

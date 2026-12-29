@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
-use bitcoin::Block;
+use bitcoin::{Block, Txid};
 use chain::{BlockSource, ChainError};
 use detect::{DETECTOR_VERSION, scan_tx, stream};
 use index::{BlockEntry, Id, JoinDraft, TxEntry};
@@ -48,14 +48,14 @@ enum Pause {
     Interrupted,
 }
 
-fn scan_block(height: u32, hash: String, block: &Block, lost: &Lost) -> Scanned {
+fn scan_block(height: u32, hash: String, block: &Block, txids: &[Txid], lost: &Lost) -> Scanned {
     let mut txs = Vec::new();
     let mut joins = Vec::new();
     let mut returned = Vec::new();
-    for (n, tx) in block.txdata.iter().enumerate() {
+    for (n, (tx, id)) in block.txdata.iter().zip(txids).enumerate() {
         let index = n as u32;
         if !lost.is_empty()
-            && let Some(ids) = lost.get(&tx.compute_txid().to_string())
+            && let Some(ids) = lost.get(&id.to_string())
         {
             returned.extend(ids.iter().map(|id| (*id, index)));
         }
@@ -63,7 +63,7 @@ fn scan_block(height: u32, hash: String, block: &Block, lost: &Lost) -> Scanned 
         if scan.findings.is_empty() && scan.candidate.is_none() {
             continue;
         }
-        let txid = as_bytes(&tx.compute_txid());
+        let txid = as_bytes(id);
         for finding in scan.findings.iter().filter(|f| f.parts >= 2) {
             let data = stream(tx, finding.source).map(|s| s.data).unwrap_or_default();
             joins.extend(same_transaction(Id::new(height, index, 0), txid, finding, &data));
@@ -81,8 +81,8 @@ fn scan_block(height: u32, hash: String, block: &Block, lost: &Lost) -> Scanned 
 
 fn read_and_scan(source: &BlockSource, lost: &Lost) -> Result<Scanned, ChainError> {
     let (height, hash) = (source.block.height, source.block.hash.to_string());
-    match source.read() {
-        Ok(block) => Ok(scan_block(height, hash, &block, lost)),
+    match source.read_with_txids() {
+        Ok((block, txids)) => Ok(scan_block(height, hash, &block, &txids, lost)),
         Err(error @ ChainError::Damaged { .. }) => {
             let error = Some(error.to_string());
             Ok(Scanned {
@@ -414,7 +414,7 @@ fn save(app: &App, blocks: &[Scanned]) -> Result<(), String> {
         blocks.iter().map(|b| (&b.entry, &b.joins)).unzip();
     let routine = app.storage.previews() == Previews::All;
     let corrected = |block: &BlockEntry, tx: &TxEntry, f: &detect::Finding| {
-        app.corrected(&block.hash, tx.index, &f.source.to_string(), f.start, f.len)
+        app.corrected(&block.hash, tx.index, f.source, f.start, f.len)
     };
     app.db
         .commit(&entries, DETECTOR_VERSION, routine, corrected, |session| {
@@ -446,9 +446,9 @@ pub fn search_missing(app: &Arc<App>, hash: String) -> Result<(), String> {
         }
         from += batch.len() as u32;
         let hits = batch.par_iter().filter_map(|source| {
-            let block = source.read().ok()?;
-            let hits = block.txdata.iter().enumerate().filter_map(|(n, tx)| {
-                let txid = as_bytes(&tx.compute_txid());
+            let (_, txids) = source.read_with_txids().ok()?;
+            let hits = txids.iter().enumerate().filter_map(|(n, txid)| {
+                let txid = as_bytes(txid);
                 wanted.contains(&txid).then(|| (Id::new(source.block.height, n as u32, 0), txid))
             });
             Some(hits.collect::<Vec<_>>())
