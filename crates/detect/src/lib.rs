@@ -22,7 +22,7 @@ pub use scan::{Candidate, TxScan, scan_tx};
 pub use source::{Field, Group, Source, Stream, stream};
 
 /// Raise this whenever a change to the rules can change results, so the page can offer a rescan.
-pub const DETECTOR_VERSION: u32 = 8;
+pub const DETECTOR_VERSION: u32 = 9;
 
 /// Longest text kept in the index for one finding.
 pub const PREVIEW_CHARS: usize = 200;

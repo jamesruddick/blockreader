@@ -68,9 +68,10 @@ fn hex_key(text: &str) -> Option<Hit> {
     Some(Hit { kind: Kind::Key, level: Level::Possible, reason: Reason::PrivateKey, count: 0, from: 0, to: text.len() })
 }
 
-/// A private key as WIF, compressed or not, on either network. The checksum proves it.
+/// A private key as WIF, compressed or not. The checksum proves it. Only keys for Bitcoin itself
+/// count: a test network key holds nothing on this chain.
 fn wif_key(text: &str) -> Option<Hit> {
-    PrivateKey::from_wif(text).ok()?;
+    PrivateKey::from_wif(text).ok().filter(|key| key.network.is_mainnet())?;
     Some(Hit { kind: Kind::Key, level: Level::Clear, reason: Reason::PrivateKey, count: 1, from: 0, to: text.len() })
 }
 
@@ -267,6 +268,8 @@ mod tests {
         broken.pop();
         broken.push('5');
         assert!(recognize(&broken).is_empty());
+        // A test network key has a valid checksum, but is not a key for this chain.
+        assert!(recognize("cQtd2VtiuZ5CTqMJxVWjvRNLdXPJqiZwj9T3YeqRQXho9uMAj4aE").is_empty());
     }
 
     #[test]
