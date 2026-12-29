@@ -129,7 +129,7 @@ export function Select({ labelledBy, value, choices, onChange, className = '' }:
         tabIndex={-1}
         hidden={!open}
         onPointerDown={e => e.preventDefault()}
-        className={`absolute z-20 max-h-72 min-w-full overflow-y-auto rounded-md border border-line bg-paper p-1 shadow-[0_8px_24px_rgb(0_0_0/0.14)] dark:shadow-[0_8px_24px_rgb(0_0_0/0.5)] ${above ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
+        className={`absolute z-20 max-h-72 min-w-full overflow-y-auto rounded-lg border border-line bg-paper p-1 shadow-md ${above ? 'bottom-full mb-1' : 'top-full mt-1'}`}>
         {choices.map((choice, i) => (
           // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox handles the keyboard, as the pattern asks
           <div
@@ -138,7 +138,7 @@ export function Select({ labelledBy, value, choices, onChange, className = '' }:
             role="option"
             tabIndex={-1}
             aria-selected={i === chosen}
-            className={`flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-sm px-3 text-sm whitespace-nowrap ${i === active ? 'bg-shade-strong' : ''} ${i === chosen ? 'font-semibold' : ''}`}
+            className={`flex min-h-11 cursor-pointer items-center justify-between gap-4 rounded-md px-3 text-sm whitespace-nowrap ${i === active ? 'bg-shade-strong' : ''} ${i === chosen ? 'font-semibold' : ''}`}
             onPointerMove={() => setActive(i)}
             onClick={() => choose(i)}>
             {choice.label}

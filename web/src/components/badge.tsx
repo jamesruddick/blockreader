@@ -1,9 +1,9 @@
 import type { JoinStatus, Level } from '@/api/types';
 import { levelHint, levelName, statusHint, statusName } from '@/lib/format';
 
-const BASE = 'inline-flex shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-semibold leading-6 whitespace-nowrap';
+const BASE = 'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold leading-6 whitespace-nowrap';
 const FULL = 'bg-marker text-marker-ink';
-const HALF = 'border border-edge text-ink';
+const HALF = 'border border-edge text-ink leading-[1.375rem]';
 const DIM = 'bg-shade-strong text-ink';
 
 /** Each level has its own shape as well as its own name, so color is never the only sign. */

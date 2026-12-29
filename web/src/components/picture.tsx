@@ -15,13 +15,13 @@ export function Picture({ id, where, large = false }: Props) {
 
   if (failed) {
     return (
-      <p className={`flex ${box} shrink-0 items-center justify-center rounded-md bg-shade p-2 text-center text-xs text-faint`}>
+      <p className={`flex ${box} shrink-0 items-center justify-center rounded-lg bg-shade p-2 text-center text-xs text-faint`}>
         {large ? 'This image cannot be shown. You can still download it.' : 'Cannot Be Shown'}
       </p>
     );
   }
   return (
-    <div className={`flex ${box} shrink-0 items-center justify-center overflow-hidden rounded-md bg-shade`}>
+    <div className={`flex ${box} shrink-0 items-center justify-center overflow-hidden rounded-lg bg-shade`}>
       <img src={`/api/images/${id}`} alt={`From ${where}`} loading="lazy" className={`${fit} object-contain`} onError={() => setFailed(true)} />
     </div>
   );

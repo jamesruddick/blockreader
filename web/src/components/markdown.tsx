@@ -95,7 +95,7 @@ const BlockPart = memo(function BlockPart({ block }: { block: Block }) {
     case 'code':
     case 'preformatted':
       return (
-        <pre className="w-fit min-w-full rounded-md bg-shade-strong px-3 py-2.5 font-mono text-sm leading-snug">
+        <pre className="w-fit min-w-full rounded-lg bg-shade-strong px-3 py-2.5 font-mono text-sm leading-snug">
           <ChainText text={block.text} />
         </pre>
       );

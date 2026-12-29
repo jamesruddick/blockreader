@@ -47,7 +47,7 @@ export function EntryTools({ place, entry, onChange, children }: Props) {
         <NoteEditor entry={entry?.deleted ? null : entry} place={place} onSaved={onChange} onClose={() => setEditing(false)} />
       ) : (
         entry?.body && (
-          <div className="max-w-2xl rounded-md bg-shade px-4 py-3">
+          <div className="max-w-2xl rounded-lg bg-shade px-4 py-3">
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.body}</p>
             <p className="mt-1 text-xs text-faint">Changed {moment(entry.updated)}</p>
           </div>

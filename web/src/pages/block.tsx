@@ -124,7 +124,7 @@ function BlockView({ block, change }: { block: Block; change: (update: (block: B
         <EntryTools place={{ block: block.hash }} entry={block.notes.find(onBlock) ?? null} onChange={save} />
       </div>
       {!block.scanned && (
-        <p className="mt-6 rounded-md bg-shade px-4 py-3">
+        <p className="mt-6 rounded-lg bg-shade px-4 py-3">
           {stopped ? 'This block was not scanned' : 'This block has not been scanned yet'}, so findings are not marked. You can still read its transactions.
         </p>
       )}

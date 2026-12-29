@@ -56,7 +56,7 @@ export function NoteEditor({ entry, place, onSaved, onClose }: Props) {
         </p>
       </div>
       {newer && (
-        <div role="alert" className="rounded-md border border-edge bg-shade px-4 py-3">
+        <div role="alert" className="rounded-lg border border-edge bg-shade px-4 py-3">
           <p className="font-semibold">Someone else changed this note first</p>
           <p className="mt-2 max-h-60 overflow-y-auto text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{newer.body || 'The newer version is empty.'}</p>
           <div className="mt-3 flex flex-wrap gap-2">

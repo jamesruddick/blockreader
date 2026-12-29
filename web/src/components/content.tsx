@@ -43,7 +43,7 @@ function TextContent({ id, wide }: { id: number | string; wide: boolean }) {
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box has to be reachable by keyboard
         tabIndex={0}
         aria-label="Text"
-        className={`max-h-[70vh] overflow-auto rounded-md bg-shade px-4 py-4 ${formatted ? '' : wrap ? 'whitespace-pre-wrap' : 'font-mono text-sm leading-tight whitespace-pre'}`}>
+        className={`max-h-[70vh] overflow-auto rounded-lg bg-shade px-4 py-4 ${formatted ? '' : wrap ? 'whitespace-pre-wrap' : 'font-mono text-sm leading-tight whitespace-pre'}`}>
         {formatted ? <Markdown text={text} /> : parts.map(part => <ChainText key={part.offset} text={part.text} />)}
       </section>
       {error && <ErrorNote message={error} />}
@@ -82,7 +82,7 @@ export function Content({ id, item, wide = false }: Props) {
   const readable = ['text', 'web', 'token'].includes(item.kind) || (item.preview !== '' && !item.mime);
   if (readable) return <TextContent id={id} wide={wide} />;
   return (
-    <p className="flex max-w-2xl items-center gap-3 rounded-md bg-shade px-4 py-5">
+    <p className="flex max-w-2xl items-center gap-3 rounded-lg bg-shade px-4 py-5">
       <Icon name="file" className="size-6" />
       This can be downloaded, but not shown here. Files from the blockchain can be harmful, so open them with care.
     </p>

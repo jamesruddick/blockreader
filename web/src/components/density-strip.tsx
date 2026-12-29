@@ -26,7 +26,7 @@ const Bars = memo(function Bars({ bins, from, to, at }: { bins: Bin[]; from: num
   return (
     <svg viewBox={`0 0 ${bins.length} ${HEIGHT}`} preserveAspectRatio="none" className="absolute inset-0 size-full" aria-hidden="true">
       {(from !== null || to !== null) && first >= 0 && <rect x={first} width={length} height={HEIGHT} fill="var(--marker)" opacity="0.25" />}
-      <path d={path} fill="var(--edge)" />
+      <path d={path} fill="var(--bar)" />
       <path d={bar(at)} fill="var(--ink)" />
     </svg>
   );
@@ -80,7 +80,7 @@ export function DensityStrip({ view, level, from, to, onJump }: Props) {
   const label = `Blocks ${count(bin.from)} to ${count(bin.to)}, ${plural(bin.count, 'finding')}`;
   return (
     <div className="mb-6">
-      <div className="relative box-content h-11 border-b border-edge">
+      <div className="relative box-content h-11 border-b border-line-strong">
         <Bars bins={bins} from={from} to={to} at={index} />
         <input
           ref={slider}

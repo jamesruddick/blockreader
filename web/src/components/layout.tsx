@@ -55,10 +55,10 @@ function NewCount({ count }: { count: number }) {
 }
 
 const SIDEBAR = {
-  groups: 'gap-5',
+  groups: 'gap-6',
   group: '',
-  link: 'min-h-11 gap-3 rounded-md text-sm font-medium hover:bg-shade-strong aria-[current=page]:bg-ink aria-[current=page]:text-paper',
-  icon: '',
+  link: 'group min-h-10 gap-3 rounded-lg text-sm font-medium text-faint transition-colors duration-150 hover:bg-shade-strong hover:text-ink aria-[current=page]:bg-paper aria-[current=page]:font-semibold aria-[current=page]:text-ink aria-[current=page]:shadow-sm dark:aria-[current=page]:bg-shade-strong',
+  icon: 'text-faint transition-colors duration-150 group-hover:text-ink group-aria-[current=page]:text-ink',
 };
 
 const MENU: typeof SIDEBAR = {
@@ -180,8 +180,8 @@ export function Layout() {
           <MobileMenu news={news} />
         </div>
       </header>
-      <div className="sticky top-0 hidden h-dvh overflow-y-auto bg-shade px-3 py-4 lg:block">
-        <div className="mb-5 px-2">
+      <div className="sticky top-0 hidden h-dvh overflow-y-auto border-r border-line bg-panel px-3 py-4 lg:block">
+        <div className="mb-6 px-2">
           <Brand />
         </div>
         <Navigation news={news} />

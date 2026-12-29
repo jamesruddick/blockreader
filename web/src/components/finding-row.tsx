@@ -7,6 +7,10 @@ import { ChainText } from './chain-text';
 import { Icon } from './icon';
 import { Picture } from './picture';
 
+/** Rows reach a little past the column, so their hover background lines up with the text. */
+const ROW =
+  'relative flex gap-4 py-4 transition-colors duration-150 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-line sm:-mx-3 sm:rounded-lg sm:px-3 sm:after:inset-x-3 sm:hover:bg-shade/70';
+
 const isArt = (finding: Finding) => finding.reason.includes('drawing');
 
 /** What something is, for items that have no text to show. */
@@ -20,7 +24,7 @@ export const FindingRow = memo(function FindingRow({ finding: f }: { finding: Fi
   const dim = f.level === 'repeated' || f.level === 'raw';
   const place = `Block ${count(f.height)}`;
   return (
-    <li className="flex gap-4 border-b border-line py-4">
+    <li className={ROW}>
       <article className="min-w-0 flex-1">
         <Link to={`/finding/${f.id}`} className={`group -my-2 flex min-h-11 flex-col justify-center py-2 no-underline ${dim ? 'text-faint' : ''}`}>
           {f.preview ? (
@@ -28,12 +32,12 @@ export const FindingRow = memo(function FindingRow({ finding: f }: { finding: Fi
               className={
                 isArt(f)
                   ? 'line-clamp-12 overflow-hidden font-mono text-xs leading-tight whitespace-pre'
-                  : 'line-clamp-4 text-lg whitespace-pre-line decoration-edge underline-offset-4 group-hover:underline'
+                  : 'line-clamp-4 text-lg font-medium tracking-[-0.005em] whitespace-pre-line decoration-edge underline-offset-4 group-hover:underline'
               }>
               <ChainText text={f.preview} />
             </p>
           ) : (
-            <p className="text-lg group-hover:underline">{pieceOf(f) ?? describe(f)}</p>
+            <p className="text-lg font-medium group-hover:underline">{pieceOf(f) ?? describe(f)}</p>
           )}
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-faint">
@@ -74,10 +78,10 @@ export const FindingRow = memo(function FindingRow({ finding: f }: { finding: Fi
 
 export const JoinedRow = memo(function JoinedRow({ item }: { item: Joined }) {
   return (
-    <li className="flex gap-4 border-b border-line py-4">
+    <li className={ROW}>
       <article className="min-w-0 flex-1">
         <Link to={`/joined/${item.hash}`} className="group -my-2 flex min-h-11 flex-col justify-center py-2 no-underline">
-          <p className="line-clamp-4 text-lg whitespace-pre-line decoration-edge underline-offset-4 group-hover:underline">
+          <p className="line-clamp-4 text-lg font-medium tracking-[-0.005em] whitespace-pre-line decoration-edge underline-offset-4 group-hover:underline">
             {item.preview ? <ChainText text={item.preview} /> : describe(item)}
           </p>
         </Link>

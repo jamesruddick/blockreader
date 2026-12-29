@@ -6,7 +6,7 @@ export function PageTitle({ title, children }: { title: string; children?: React
     document.title = `${title} · BlockReader`;
   }, [title]);
   return (
-    <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <h1 className="text-2xl tracking-tight">{title}</h1>
       {children}
     </header>

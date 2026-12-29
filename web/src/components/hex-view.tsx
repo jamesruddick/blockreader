@@ -8,7 +8,7 @@ import { Button } from './button';
 import { CopyButton } from './copy-button';
 import { ErrorNote, Loading } from './state';
 
-const PANE = 'overflow-x-auto rounded-md bg-shade px-3 py-3 font-mono text-[0.8125rem] leading-5';
+const PANE = 'overflow-x-auto rounded-lg bg-shade px-3 py-3 font-mono text-[0.8125rem] leading-5';
 
 const Part = memo(function Part({ part, marks }: { part: FieldPart; marks: Range[] }) {
   const [all, rows] = useMemo(() => {

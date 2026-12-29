@@ -3,27 +3,34 @@
 /* Neutral paper and ink, with one highlighter. Yellow always means "this is a message". */
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#ffffff, #17191c);
-  --shade: light-dark(#f3f5f6, #1f2226);
-  --shade-strong: light-dark(#e6e9ec, #2b2f35);
-  --ink: light-dark(#17191c, #eceef0);
-  --faint: light-dark(#555c65, #a8afb8);
-  --line: light-dark(#d9dde1, #353a41);
+  --paper: light-dark(#ffffff, #121417);
+  --panel: light-dark(#f7f8fa, #0d0f11);
+  --shade: light-dark(#f2f4f6, #1a1d21);
+  --shade-strong: light-dark(#e6e9ed, #252a30);
+  --ink: light-dark(#14171a, #eceef1);
+  --faint: light-dark(#555c66, #a3abb5);
+  --line: light-dark(#e3e6ea, #262a30);
+  --line-strong: light-dark(#cdd2d8, #363b43);
   --edge: light-dark(#7f8791, #7d8590);
+  --bar: light-dark(#9aa3ad, #5b636e);
   --marker: #ffd83d;
-  --marker-ink: #17191c;
+  --marker-ink: #14171a;
   --focus: light-dark(#1a5bd0, #8fb8ff);
   --danger: light-dark(#ae2118, #ffa198);
+  --lift: light-dark(rgb(20 23 26 / 0.06), rgb(0 0 0 / 0.4));
+  --lift-strong: light-dark(rgb(20 23 26 / 0.1), rgb(0 0 0 / 0.55));
 }
 
 @theme inline {
   --color-*: initial;
   --color-paper: var(--paper);
+  --color-panel: var(--panel);
   --color-shade: var(--shade);
   --color-shade-strong: var(--shade-strong);
   --color-ink: var(--ink);
   --color-faint: var(--faint);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-edge: var(--edge);
   --color-marker: var(--marker);
   --color-marker-ink: var(--marker-ink);
@@ -41,8 +48,11 @@
   --text-lg--line-height: 1.625rem;
   --text-xl: 1.3125rem;
   --text-xl--line-height: 1.75rem;
-  --text-2xl: 1.625rem;
-  --text-2xl--line-height: 2rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.25rem;
+  --shadow-xs: 0 1px 2px var(--lift);
+  --shadow-sm: 0 1px 2px var(--lift), 0 1px 3px var(--lift);
+  --shadow-md: 0 2px 4px var(--lift), 0 8px 20px var(--lift-strong);
 }
 
 @layer base {
@@ -60,13 +70,21 @@
     font-family: var(--font-sans);
     font-size: var(--text-base);
     line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   h1,
   h2,
   h3 {
     font-weight: 650;
+    letter-spacing: -0.015em;
     text-wrap: balance;
+  }
+
+  h1 {
+    letter-spacing: -0.025em;
   }
 
   a {
@@ -135,9 +153,23 @@
   min-height: 2.75rem;
   width: 100%;
   border: 1px solid var(--edge);
-  border-radius: 0.375rem;
+  border-radius: 0.5rem;
   background: var(--paper);
   padding: 0.5rem 0.75rem;
+  box-shadow: var(--shadow-xs);
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
+
+  &:hover {
+    border-color: var(--ink);
+  }
+
+  &:focus-visible {
+    border-color: var(--focus);
+    outline-offset: 0;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
+  }
 }
 
 /* A link inside a line of text that is still easy to tap. The line keeps its height. */
@@ -279,7 +311,7 @@ html:has(.menu[open]) {
   height: 0.5rem;
   overflow: hidden;
   border: 0;
-  border-radius: 0.25rem;
+  border-radius: 999px;
   background: var(--shade-strong);
 }
 
@@ -288,9 +320,11 @@ html:has(.menu[open]) {
 }
 
 .scan::-webkit-progress-value {
+  border-radius: 999px;
   background: var(--ink);
 }
 
 .scan::-moz-progress-bar {
+  border-radius: 999px;
   background: var(--ink);
 }

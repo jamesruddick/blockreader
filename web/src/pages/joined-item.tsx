@@ -54,7 +54,7 @@ function MissingPieces({ hash, missing, onFound }: { hash: string; missing: numb
       await refreshStatus();
     });
   return (
-    <div className="mb-4 rounded-md bg-shade px-4 py-4">
+    <div className="mb-4 rounded-lg bg-shade px-4 py-4">
       <p className="font-semibold">{plural(missing, 'piece')} missing</p>
       <p className="mt-1 max-w-prose text-sm">
         Some transactions do not look like stored data during the scan. A search reads every block again to look for them, which can take hours on a full chain.

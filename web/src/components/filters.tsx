@@ -54,9 +54,10 @@ export function Filters({ params, onChange }: Props) {
     <div className="mb-6 grid gap-4">
       <fieldset>
         <legend className="mb-1 text-sm font-medium">Level</legend>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5">
           {LEVELS.map(level => (
-            <Button key={level} aria-pressed={levels.includes(level)} title={levelHint[level]} onClick={() => toggle(level)}>
+            <Button key={level} aria-pressed={levels.includes(level)} title={levelHint[level]} look="chip" onClick={() => toggle(level)}>
+              {levels.includes(level) && <Icon name="check" className="size-3.5" />}
               {levelName[level]}
             </Button>
           ))}

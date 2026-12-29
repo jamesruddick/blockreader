@@ -9,7 +9,7 @@ import { useAction } from './use-action';
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="mb-8 rounded-md border border-edge bg-shade px-4 py-4">
+    <section aria-label={title} className="mb-8 rounded-lg border border-edge bg-shade px-4 py-4">
       <h2 className="flex items-center gap-2 text-lg">
         <Icon name="warning" />
         {title}

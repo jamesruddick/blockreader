@@ -15,7 +15,7 @@ export function Toast() {
   }, [current]);
   return (
     <div role="status" className="pointer-events-none fixed inset-x-4 top-4 z-30 flex justify-center">
-      {current && <p className="max-w-md rounded-md bg-ink px-4 py-2.5 text-sm font-medium text-paper shadow-[0_6px_20px_rgb(0_0_0/0.25)]">{current.text}</p>}
+      {current && <p className="max-w-md rounded-lg bg-ink px-4 py-2.5 text-sm font-medium text-paper shadow-md">{current.text}</p>}
     </div>
   );
 }

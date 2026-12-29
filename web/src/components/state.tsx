@@ -4,7 +4,7 @@ import { Icon } from './icon';
 
 export function ErrorNote({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-danger px-4 py-3">
+    <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-danger px-4 py-3">
       <Icon name="warning" className="size-5 text-danger" />
       <p className="min-w-0 flex-1 basis-52">{message}</p>
       {onRetry && <Button onClick={onRetry}>Try Again</Button>}
@@ -29,8 +29,8 @@ export function Loading({ rows = 6 }: { rows?: number }) {
       {Array.from({ length: rows }, (_, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: identical placeholders
         <div key={i} className="border-b border-line py-5" aria-hidden="true">
-          <div className="h-5 w-3/5 rounded-sm bg-shade-strong" />
-          <div className="mt-3 h-4 w-2/5 rounded-sm bg-shade" />
+          <div className="h-5 w-3/5 rounded-md bg-shade-strong" />
+          <div className="mt-3 h-4 w-2/5 rounded-md bg-shade" />
         </div>
       ))}
     </div>
