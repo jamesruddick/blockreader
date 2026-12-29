@@ -8,8 +8,11 @@ publish.workspace = true
 [dependencies]
 bitcoin.workspace = true
 brotli.workspace = true
+dav1d.workspace = true
 flate2.workspace = true
 image.workspace = true
+mp4parse.workspace = true
+resvg.workspace = true
 serde.workspace = true
 
 [features]

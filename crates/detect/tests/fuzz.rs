@@ -61,6 +61,7 @@ fn files_never_crash() {
         gzip(b"some text to compress"),
         b"7z\xBC\xAF\x27\x1C".repeat(9),
         b"PK\x03\x04".repeat(20),
+        include_bytes!("data/picture.avif").to_vec(),
     ]);
     let mut random = Random::new(1);
     for _ in 0..rounds(4000) {

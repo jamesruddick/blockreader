@@ -48,6 +48,7 @@ fn extension(mime: Option<&str>, data: &[u8]) -> &'static str {
         Some("image/jpeg") => "jpg",
         Some("image/gif") => "gif",
         Some("image/webp") => "webp",
+        Some("image/avif") => "avif",
         Some("application/pdf") => "pdf",
         Some("application/zip") => "zip",
         Some("application/gzip") => "gz",
@@ -102,10 +103,8 @@ pub async fn preview(State(server): State<Server>, Path(id): Path<String>) -> Re
 pub async fn image(State(server): State<Server>, Path(id): Path<String>) -> Result<Response> {
     let (data, mime) = server
         .run(move |app| {
-            let data = read_image(app, &id)?;
             // Decode it here first, so nothing that breaks a decoder reaches the browser.
-            let mime = detect::image::mime(&data).filter(|_| detect::image::decodes(&data));
-            mime.map(|m| (data, m)).ok_or_else(|| ApiError::invalid(NOT_SHOWN))
+            detect::image::shown(read_image(app, &id)?).ok_or_else(|| ApiError::invalid(NOT_SHOWN))
         })
         .await?;
     Ok(picture(data, mime))

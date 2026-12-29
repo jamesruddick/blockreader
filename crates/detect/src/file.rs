@@ -14,6 +14,7 @@ pub enum FileType {
     Jpeg,
     Gif,
     WebP,
+    Avif,
     Pdf,
     Zip,
     Gzip,
@@ -40,6 +41,7 @@ impl FileType {
             Self::Jpeg => "image/jpeg",
             Self::Gif => "image/gif",
             Self::WebP => "image/webp",
+            Self::Avif => "image/avif",
             Self::Pdf => "application/pdf",
             Self::Zip => "application/zip",
             Self::Gzip => "application/gzip",
@@ -49,7 +51,7 @@ impl FileType {
 
     pub fn kind(self) -> Kind {
         match self {
-            Self::Png | Self::Jpeg | Self::Gif | Self::WebP => Kind::Image,
+            Self::Png | Self::Jpeg | Self::Gif | Self::WebP | Self::Avif => Kind::Image,
             Self::Pdf => Kind::Document,
             Self::Zip | Self::Gzip | Self::SevenZip => Kind::Archive,
         }
@@ -62,6 +64,7 @@ impl FileType {
             [0xFF, 0xD8, 0xFF, 0xC0..=0xFE, ..] => Some(Self::Jpeg),
             [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some(Self::Gif),
             [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some(Self::WebP),
+            [_, _, _, _, b'f', b't', b'y', b'p', ..] if avif_brand(data) => Some(Self::Avif),
             [b'%', b'P', b'D', b'F', b'-', b'0'..=b'9', ..] => Some(Self::Pdf),
             [b'P', b'K', 3, 4, ..] => Some(Self::Zip),
             [0x1F, 0x8B, 8, ..] => Some(Self::Gzip),
@@ -76,6 +79,7 @@ impl FileType {
             Self::Jpeg => jpeg(data),
             Self::Gif => gif(data),
             Self::WebP => webp(data),
+            Self::Avif => avif(data),
             Self::Pdf => pdf(data),
             Self::Zip => zip(data),
             Self::Gzip => gzip(data),
@@ -90,7 +94,7 @@ pub fn find(data: &[u8]) -> Option<(usize, FileType, Check)> {
     let mut partial = None;
     let mut tries = 0;
     for at in 0..data.len().saturating_sub(5) {
-        if !matches!(data[at], 0x89 | 0xFF | b'G' | b'R' | b'%' | b'P' | 0x1F | b'7') {
+        if !matches!(data[at], 0x89 | 0xFF | b'G' | b'R' | 0 | b'%' | b'P' | 0x1F | b'7') {
             continue;
         }
         let Some(kind) = FileType::identify(&data[at..]) else { continue };
@@ -237,6 +241,43 @@ fn webp(data: &[u8]) -> Check {
         at += 8 + size + (size & 1);
     }
     Check::Complete { len, proven: at == len || at == len + 1 }
+}
+
+/// AVIF names itself in the brands of its first box.
+fn avif_brand(data: &[u8]) -> bool {
+    let Some(size) = be32(data, 0) else { return false };
+    let brands = (16..=64).contains(&size).then(|| data.get(8..size)).flatten();
+    // The second four bytes are a version number, not a brand.
+    brands
+        .is_some_and(|b| b.as_chunks::<4>().0.iter().enumerate().any(|(i, c)| i != 1 && matches!(c, b"avif" | b"avis")))
+}
+
+/// Walks the top-level boxes. The file ends after its picture data once something that is not a box follows.
+fn avif(data: &[u8]) -> Check {
+    let (mut at, mut meta, mut picture) = (0, false, false);
+    loop {
+        let end = |otherwise| match meta && picture {
+            true => Check::Complete { len: at, proven: image::decodes(&data[..at]) },
+            false => otherwise,
+        };
+        let (Some(size), Some(name)) = (be32(data, at), data.get(at + 4..at + 8)) else { return end(Check::Partial) };
+        let size = match size {
+            1 => match data.get(at + 8..at + 16) {
+                Some(large) => usize::try_from(u64::from_be_bytes(large.try_into().unwrap())).unwrap_or(usize::MAX),
+                None => return end(Check::Partial),
+            },
+            size => size,
+        };
+        if !(8..=MAX_CONTENT).contains(&size) || !name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b' ') {
+            return end(Check::Invalid);
+        }
+        if data.len() - at < size {
+            return end(Check::Partial);
+        }
+        meta |= name == b"meta";
+        picture |= name == b"mdat";
+        at += size;
+    }
 }
 
 fn rfind(data: &[u8], needle: &[u8]) -> Option<usize> {

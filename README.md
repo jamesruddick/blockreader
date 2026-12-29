@@ -76,7 +76,7 @@ sudo chown -R 1000:1000 data
 
 ## Run It Without Docker
 
-Build it from this folder with a current stable [Rust](https://rustup.rs), [Node](https://nodejs.org) 24 or newer, and [pnpm](https://pnpm.io), then run it:
+Build it from this folder with a current stable [Rust](https://rustup.rs), [Node](https://nodejs.org) 24 or newer, [pnpm](https://pnpm.io), and [dav1d](https://code.videolan.org/videolan/dav1d) with `pkg-config` (`brew install dav1d pkgconf`, or `apt install libdav1d-dev pkg-config`), then run it:
 
 ```bash
 pnpm --dir web install

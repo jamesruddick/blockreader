@@ -7,6 +7,8 @@ use detect::testing::*;
 use detect::{Encoding, Finding, Kind, Level, Reason, Source, View, scan_tx, stream};
 use image::ImageFormat;
 
+const AVIF: &[u8] = include_bytes!("data/picture.avif");
+
 fn only(tx: &Transaction) -> Finding {
     let mut findings = scan_tx(tx).findings;
     assert_eq!(findings.len(), 1, "{findings:#?}");
@@ -189,6 +191,7 @@ fn files_are_rebuilt_byte_for_byte() {
         (encoded(&picture, ImageFormat::Jpeg), "image/jpeg"),
         (encoded(&picture, ImageFormat::Gif), "image/gif"),
         (encoded(&picture, ImageFormat::WebP), "image/webp"),
+        (AVIF.to_vec(), "image/avif"),
         (pdf("Made up"), "application/pdf"),
         (gzip(&picture.clone().into_raw()), "application/gzip"),
     ];
@@ -422,6 +425,27 @@ fn oversized_images_are_refused() {
     file[29..33].copy_from_slice(&crc);
     assert!(!detect::image::decodes(&file));
     assert!(detect::image::preview(&file).is_none());
+}
+
+#[test]
+fn avif_is_shown() {
+    assert_eq!(FileType::identify(AVIF), Some(FileType::Avif));
+    assert_eq!(FileType::Avif.check(AVIF), Check::Complete { len: AVIF.len(), proven: true });
+    assert_eq!(FileType::Avif.check(&AVIF[..AVIF.len() - 1]), Check::Partial);
+    assert_eq!(detect::image::shown(AVIF.to_vec()), Some((AVIF.to_vec(), "image/avif")));
+    assert!(detect::image::preview(AVIF).is_some());
+}
+
+#[test]
+fn svg_is_drawn_as_png() {
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="20">
+        <script>alert(1)</script><image xlink:href="/etc/hosts" width="40" height="20"/><rect width="40" height="20" fill="red"/></svg>"#;
+    let (png, mime) = detect::image::shown(svg.to_vec()).unwrap();
+    let drawn = image::load_from_memory(&png).unwrap().to_rgba8();
+    assert_eq!((mime, drawn.dimensions()), ("image/png", (1200, 600)));
+    assert_eq!(drawn.get_pixel(600, 300).0, [255, 0, 0, 255]);
+    assert!(detect::image::preview(svg).is_some());
+    assert!(detect::image::shown(b"<p>Not a picture</p>".to_vec()).is_none());
 }
 
 #[test]

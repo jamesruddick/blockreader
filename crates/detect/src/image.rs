@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, imageops::FilterType};
 
+use crate::svg;
+
 const MAX_SIDE: u32 = 8192;
 const MAX_ALLOC: u64 = 192 * 1024 * 1024;
 const MAX_TIME: Duration = Duration::from_secs(4);
@@ -56,13 +58,18 @@ fn format(data: &[u8]) -> Option<ImageFormat> {
         FileType::Jpeg => Some(ImageFormat::Jpeg),
         FileType::Gif => Some(ImageFormat::Gif),
         FileType::WebP => Some(ImageFormat::WebP),
+        FileType::Avif => Some(ImageFormat::Avif),
         _ => None,
     }
 }
 
 fn decode(data: &[u8]) -> Option<DynamicImage> {
     let source = Deadline { inner: Cursor::new(data), until: Instant::now() + MAX_TIME };
-    let mut reader = ImageReader::with_format(source, format(data)?);
+    let format = format(data)?;
+    if format == ImageFormat::Avif && !crate::avif::fits(data, MAX_SIDE) {
+        return None;
+    }
+    let mut reader = ImageReader::with_format(source, format);
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
@@ -71,9 +78,15 @@ fn decode(data: &[u8]) -> Option<DynamicImage> {
     reader.decode().ok()
 }
 
-/// The type to serve an image as, or `None` if it is not one the page may show.
-pub fn mime(data: &[u8]) -> Option<&'static str> {
-    format(data).map(|f| f.to_mime_type())
+/// Longest side an SVG is drawn at for the page.
+const SVG_SIDE: u32 = 1200;
+
+/// What the page may show and its type: the image itself once it decodes, or an SVG drawn as a PNG.
+pub fn shown(data: Vec<u8>) -> Option<(Vec<u8>, &'static str)> {
+    match format(&data) {
+        Some(format) => decodes(&data).then(|| (data, format.to_mime_type())),
+        None => Some((png(DynamicImage::ImageRgba8(svg::render(&data, SVG_SIDE)?))?, "image/png")),
+    }
 }
 
 pub fn decodes(data: &[u8]) -> bool {
@@ -82,8 +95,15 @@ pub fn decodes(data: &[u8]) -> bool {
 
 /// A tiny PNG that the page scales up and blurs.
 pub fn preview(data: &[u8]) -> Option<Vec<u8>> {
-    let small = decode(data)?.resize(PREVIEW_SIDE, PREVIEW_SIDE, FilterType::Triangle);
+    let small = match format(data) {
+        Some(_) => decode(data)?.resize(PREVIEW_SIDE, PREVIEW_SIDE, FilterType::Triangle),
+        None => DynamicImage::ImageRgba8(svg::render(data, PREVIEW_SIDE)?),
+    };
+    png(DynamicImage::ImageRgba8(small.to_rgba8()))
+}
+
+fn png(image: DynamicImage) -> Option<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
-    DynamicImage::ImageRgba8(small.to_rgba8()).write_to(&mut out, ImageFormat::Png).ok()?;
+    image.write_to(&mut out, ImageFormat::Png).ok()?;
     Some(out.into_inner())
 }

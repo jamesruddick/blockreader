@@ -135,6 +135,7 @@ const TYPES: Record<string, string> = {
   'image/jpg': 'JPEG Image',
   'image/gif': 'GIF Image',
   'image/webp': 'WebP Image',
+  'image/avif': 'AVIF Image',
   'image/svg+xml': 'SVG Image',
   'application/pdf': 'PDF Document',
   'application/zip': 'ZIP Archive',

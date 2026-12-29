@@ -724,10 +724,12 @@ fn content_is_served_safely() {
     assert!(preview.status == 200 && preview.body.len() < 2000 && preview.head.contains("sandbox"));
     let full = client.get(&format!("/api/images/{}", ids[0]));
     assert!(full.body == image && full.head.contains("content-type: image/png"));
-    for id in &ids[1..] {
-        assert_eq!(client.get(&format!("/api/images/{id}")).status, 400);
-        assert_eq!(client.get(&format!("/api/images/{id}/preview")).status, 400);
-    }
+    let drawn = client.get(&format!("/api/images/{}", ids[1]));
+    assert!(
+        drawn.status == 200 && drawn.head.contains("content-type: image/png") && drawn.body.starts_with(b"\x89PNG")
+    );
+    assert_eq!(client.get(&format!("/api/images/{}", ids[2])).status, 400);
+    assert_eq!(client.get(&format!("/api/images/{}/preview", ids[2])).status, 400);
     let file = client.get(&format!("/api/files/{}", ids[1]));
     assert_eq!(file.body, evil.as_bytes());
     for expected in ["application/octet-stream", "attachment; filename=\"block-1-tx-2-0.txt\"", "nosniff", "sandbox"] {

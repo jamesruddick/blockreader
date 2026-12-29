@@ -20,7 +20,11 @@ pub fn txid_text(txid: &[u8; 32]) -> String {
 
 fn is_picture(mime: Option<&str>, len: u32) -> bool {
     let base = mime.and_then(|m| m.split(';').next()).unwrap_or("").trim();
-    len <= MAX_IMAGE && matches!(base, "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp")
+    len <= MAX_IMAGE
+        && matches!(
+            base,
+            "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp" | "image/avif" | "image/svg+xml"
+        )
 }
 
 #[derive(Serialize)]
