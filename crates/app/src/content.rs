@@ -44,11 +44,14 @@ pub fn join_pieces(tx_at: impl Fn(Id) -> Option<Transaction>, method: Method, pi
     Some(out)
 }
 
+/// The bytes of a finding in its transaction, decoded if they were stored compressed or encoded.
+pub fn content_in(tx: &Transaction, row: &Row) -> Option<Vec<u8>> {
+    decode::content(&piece_bytes(tx, &row.source, row.start, row.len)?, row.encoding)
+}
+
 impl App {
-    /// The bytes of a finding, decoded if they were stored compressed or encoded.
     pub fn finding_content(&self, row: &Row) -> Option<Vec<u8>> {
-        let raw = piece_bytes(&self.tx(row.id)?, &row.source, row.start, row.len)?;
-        decode::content(&raw, row.encoding)
+        content_in(&self.tx(row.id)?, row)
     }
 
     pub fn join_content(&self, item: &JoinDraft) -> Option<Vec<u8>> {

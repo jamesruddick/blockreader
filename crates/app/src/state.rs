@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockRead
 use std::time::Duration;
 
 use bitcoin::{Block, BlockHash, Transaction};
-use chain::{BlockRef, Chain, ChainError};
+use chain::{BlockRef, BlockSource, Chain, ChainError};
 use detect::{Level, Source};
 use index::{Db, Id};
 use notes::{Entry, Notes, NotesError, Verdict};
@@ -199,9 +199,18 @@ impl App {
         self.chain().as_ref()?.height_of(&hash.parse().ok()?)
     }
 
+    fn source(&self, height: u32) -> Result<BlockSource, ChainError> {
+        self.chain().as_ref().and_then(|c| c.source(height)).ok_or(ChainError::Incomplete { height })
+    }
+
+    /// Reads a block without keeping it, for work that passes over many blocks once.
+    pub fn read_block(&self, height: u32) -> Result<Block, ChainError> {
+        self.source(height)?.read()
+    }
+
     /// Reads a block, keeping the last few in memory.
     pub fn block(&self, height: u32) -> Result<Arc<Block>, ChainError> {
-        let source = self.chain().as_ref().and_then(|c| c.source(height)).ok_or(ChainError::Incomplete { height })?;
+        let source = self.source(height)?;
         let hash = source.block.hash;
         if let Some((_, block)) = lock(&self.blocks).iter().find(|(h, _)| *h == hash) {
             return Ok(block.clone());
