@@ -9,6 +9,7 @@ use axum::extract::State;
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use bitcoin::Block;
+use chain::BlockSource;
 use detect::{Kind, Level, View, keys, text};
 use index::{Filter, Row};
 use rayon::prelude::*;
@@ -31,12 +32,19 @@ fn keys_in(block: Option<&Block>, row: &Row) -> Vec<String> {
 }
 
 /// The keys in a page of findings, in order. Each block is read once, and blocks in parallel.
+/// Where each block is stored is looked up first, so no read waits on the chain while the chain,
+/// being refreshed, waits on the same threads.
 fn page_keys(app: &App, rows: &[Row]) -> Vec<String> {
     let groups: Vec<&[Row]> = rows.chunk_by(|a, b| a.id.height() == b.id.height()).collect();
+    let sources: Vec<Option<BlockSource>> = {
+        let chain = app.chain();
+        groups.iter().map(|group| chain.as_ref().and_then(|c| c.source(group[0].id.height()))).collect()
+    };
     let found: Vec<Vec<String>> = groups
         .par_iter()
-        .map(|group| {
-            let block = app.read_block(group[0].id.height()).ok();
+        .zip(&sources)
+        .map(|(group, source)| {
+            let block = source.as_ref().and_then(|s| s.read().ok());
             group.iter().flat_map(|row| keys_in(block.as_ref(), row)).collect()
         })
         .collect();
