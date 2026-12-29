@@ -29,10 +29,11 @@ interface Props {
   large?: boolean;
 }
 
-/** An image that is only fetched in full after a tap. */
+/** An image that is only fetched in full after a tap, unless whole images were chosen in Settings. */
 export function Picture({ id, where, large = false }: Props) {
   const choice = usePreviewChoice();
-  const [shown, setShown] = useState(false);
+  const [tapped, setTapped] = useState<boolean | null>(null);
+  const shown = tapped ?? choice === 'images';
   const [failed, setFailed] = useState<'preview' | 'image' | null>(null);
   const box = large ? 'min-h-56 w-full max-w-2xl' : 'size-24 sm:size-28';
   const fit = large ? 'max-h-[70vh] w-full min-h-56' : 'size-full';
@@ -48,13 +49,13 @@ export function Picture({ id, where, large = false }: Props) {
     <button
       type="button"
       aria-label={`${shown ? 'Hide' : 'Show'} Image From ${where}`}
-      onClick={() => setShown(s => !s)}
+      onClick={() => setTapped(!shown)}
       className={`relative flex ${box} shrink-0 items-center justify-center overflow-hidden rounded-md bg-shade`}>
       {shown ? (
-        <img src={`/api/images/${id}`} alt="" className={`${fit} object-contain`} onError={() => setFailed('image')} />
+        <img src={`/api/images/${id}`} alt="" loading="lazy" className={`${fit} object-contain`} onError={() => setFailed('image')} />
       ) : (
         <>
-          {choice === 'on' && !failed && (
+          {(choice === 'on' || choice === 'images') && !failed && (
             <img src={`/api/images/${id}/preview`} alt="" loading="lazy" className={`${fit} object-cover`} onError={() => setFailed('preview')} />
           )}
           <span className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-center gap-1.5 rounded-sm bg-paper px-1.5 py-1 text-xs font-semibold">

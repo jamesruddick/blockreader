@@ -54,6 +54,7 @@ function Rows({ items }: { items: [string, string][] }) {
 
 const PREVIEWS = [
   ['on', 'Blurred Previews'],
+  ['images', 'Show Images'],
   ['off', 'No Previews'],
 ] as const;
 
@@ -62,8 +63,8 @@ function Previews() {
   return (
     <Topic
       title="Image Previews"
-      intro="Images are always blurred until you tap them. A blurred image can still be recognizable, so previews can be turned off for this browser.">
-      <div className="flex max-w-sm gap-1 rounded-lg bg-shade p-1">
+      intro="Images are blurred until you tap them, unless you choose to show them. A blurred image can still be recognizable, so previews can be turned off for this browser.">
+      <div className="flex max-w-md gap-1 rounded-lg bg-shade p-1 max-sm:flex-col">
         {PREVIEWS.map(([value, name]) => (
           <Button key={value} look="choice" className="flex-auto" aria-pressed={choice === value} onClick={() => choosePreviews(value)}>
             {name}

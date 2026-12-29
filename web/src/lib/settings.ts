@@ -17,15 +17,15 @@ export function recall(key: string): string | null {
   }
 }
 
-/** Whether to show blurred previews. Null until someone has read the warning and chosen. */
-type PreviewChoice = 'on' | 'off' | null;
+/** Blurred previews, none, or whole images at once. Null until someone has read the warning and chosen. */
+type Choice = 'on' | 'off' | 'images';
 
 const saved = recall('previews');
-const previews = createStore<PreviewChoice>(saved === 'on' || saved === 'off' ? saved : null);
+const previews = createStore<Choice | null>(saved === 'on' || saved === 'off' || saved === 'images' ? saved : null);
 
 export const usePreviewChoice = () => previews.use(v => v);
 
-export function choosePreviews(choice: 'on' | 'off') {
+export function choosePreviews(choice: Choice) {
   remember('previews', choice);
   previews.set(choice);
 }

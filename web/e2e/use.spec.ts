@@ -1,7 +1,7 @@
 import { copyFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
-import { answerPreviews, findingIn, scanned } from './helpers';
+import { answerPreviews, findingIn, PREVIEWS, scanned } from './helpers';
 
 test.beforeEach(async ({ page, request }) => {
   await scanned(request);
@@ -88,6 +88,21 @@ test('chain text is only ever text', async ({ page, request }) => {
   await expect(page.getByLabel('Text', { exact: true })).toContainText('U+202E');
   expect(await page.getByLabel('Text', { exact: true }).textContent()).not.toMatch(/[\u200b\u202e]/);
   expect(alerted).toBe(false);
+});
+
+test('whole images can be shown without a tap', async ({ page, request }) => {
+  const image = await findingIn(request, 400);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Show Images' }).click();
+  await expect(page.getByRole('button', { name: 'Show Images' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(key => localStorage.getItem(key), PREVIEWS)).toBe('images');
+  // The first-use answer is set again on each load, so the choice is carried over the same way.
+  await answerPreviews(page, 'images');
+  await page.goto(`/finding/${image.id}`);
+  const button = page.getByRole('button', { name: 'Hide Image From Block 400' });
+  await expect(button.locator('img')).toHaveAttribute('src', /\/api\/images\/\w+$/);
+  await button.click();
+  await expect(page.getByRole('button', { name: 'Show Image From Block 400' }).locator('img')).toHaveAttribute('src', /preview$/);
 });
 
 test('a full image is requested only after a tap', async ({ page, request }) => {

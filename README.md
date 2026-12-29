@@ -138,7 +138,7 @@ Items that were put back together are **Verified** when a checksum or the file's
 
 This project ships no blockchain content. The blockchain is public and permanent, and it contains malicious code and reportedly some illegal material. You are responsible for what your own copy contains.
 
-BlockReader shows chain text only as plain text, blurs images until you tap them, and never opens or runs files it finds. Take care with anything you download.
+BlockReader shows chain text only as plain text, blurs images until you tap them unless you choose otherwise in Settings, and never opens or runs files it finds. Take care with anything you download.
 
 ## Contributing
 

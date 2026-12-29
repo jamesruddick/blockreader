@@ -280,7 +280,7 @@ Also pause if the disk itself has less than 10 GB free.
 | `GET /api/joined/:contentHash` | Joined item and its pieces |
 | `GET /api/files/:id` | File download |
 | `GET /api/images/:id/preview` | Small blurred preview |
-| `GET /api/images/:id` | Full image, requested only after a tap |
+| `GET /api/images/:id` | Full image, requested only after a tap unless whole images are chosen |
 | `GET /api/new?since=` | New clear findings since a block height |
 | `GET`, `POST`, `PATCH`, `DELETE /api/notes` | Bookmarks and notes |
 | `PUT /api/corrections` | Set or clear a correction |
@@ -298,7 +298,7 @@ The blockchain contains malicious code and reportedly some illegal material, so 
 - Show text written in Markdown with its formatting, built from page elements and never from HTML. Links stay plain text, images are never loaded, and a switch shows the text as written.
 - Isolate text direction and mark invisible characters, which can disguise what a message says. Never turn links in chain text into clickable ones.
 - Show images as blurred previews. Make the preview on the server from a very small copy, so the full image never reaches the browser until it is tapped.
-- Warn on first use that blurred images can still be recognizable. Offer a setting that turns previews off.
+- Warn on first use that blurred images can still be recognizable. Offer a setting that turns previews off, and one that shows whole images without a tap, for each browser.
 - Limit image dimensions, memory and decoding time, since images can be built to crash software.
 - Preview only PNG, JPEG, GIF and WebP. Everything else, including SVG and HTML, is download only.
 - Never open or execute extracted files. Limit decompressed size.
@@ -391,7 +391,7 @@ Everything in this document is built together as one complete release. There are
 
 - [ ] Discoveries, Inscriptions, Stamps, Block, Search, Joined item, What's new, Notes, History and Settings all work
 - [ ] It works from 320 px up, in both themes, by touch and keyboard
-- [ ] Images stay blurred until tapped
+- [ ] Images stay blurred until tapped, unless whole images are chosen in Settings
 - [ ] Findings can be exported
 
 **Running**
